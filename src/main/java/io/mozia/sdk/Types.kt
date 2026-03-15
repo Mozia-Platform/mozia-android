@@ -1,0 +1,74 @@
+package io.mozia.sdk
+
+import com.google.gson.annotations.SerializedName
+
+data class PaginatedResponse<T>(
+    val data: List<T>,
+    val meta: PaginationMeta? = null
+) {
+    data class PaginationMeta(
+        val total: Int? = null,
+        val limit: Int? = null,
+        val skip: Int? = null,
+        @SerializedName("next_cursor") val nextCursor: String? = null,
+        @SerializedName("prev_cursor") val prevCursor: String? = null
+    )
+}
+
+data class QueryParams(
+    val where: Map<String, Any>? = null,
+    val order: String? = null,
+    val limit: Int? = null,
+    val skip: Int? = null,
+    val cursor: String? = null,
+    @SerializedName("cursor_direction") val cursorDirection: String? = null
+)
+
+data class MoziaRecord(
+    val id: Int,
+    @SerializedName("collection_id") val collectionId: Int,
+    val data: Map<String, Any>,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("updated_at") val updatedAt: String
+)
+
+data class File(
+    val id: Int,
+    @SerializedName("app_id") val appId: Int,
+    val filename: String,
+    val path: String,
+    @SerializedName("mime_type") val mimeType: String,
+    val size: Int,
+    @SerializedName("created_at") val createdAt: String
+)
+
+data class SignupParams(
+    val email: String? = null,
+    val username: String? = null,
+    val password: String,
+    val data: Map<String, Any>? = null
+)
+
+data class LoginParams(
+    val email: String? = null,
+    val username: String? = null,
+    val password: String
+)
+
+data class PushPayload(
+    val title: String,
+    val body: String,
+    val data: Map<String, Any>? = null,
+    @SerializedName("user_ids") val userIds: List<Int>? = null,
+    val channels: List<String>? = null
+)
+
+data class Installation(
+    val id: Int,
+    @SerializedName("app_id") val appId: Int,
+    val platform: String,
+    val token: String,
+    @SerializedName("user_id") val userId: Int? = null,
+    val channels: List<String>? = null,
+    @SerializedName("created_at") val createdAt: String
+)
