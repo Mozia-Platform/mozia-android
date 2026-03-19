@@ -90,7 +90,11 @@ internal suspend inline fun <reified T> requestWithBody(
     if (!response.isSuccessful) {
         val errBody = response.body?.string() ?: "{}"
         val json = try { gson.fromJson(errBody, JsonObject::class.java) } catch (_: Exception) { JsonObject() }
-        throw MoziaError(json.get("message")?.asString ?: "Request failed: ${response.code}", response.code)
+        val message = json.get("message")?.asString ?: "Request failed: ${response.code}"
+        val errors = json.get("errors")?.asJsonObject?.entrySet()?.associate { e ->
+            e.key to ((e.value as? JsonArray)?.map { it.asString } ?: emptyList())
+        }
+        throw MoziaError(message, response.code, errors)
     }
     if (response.code == 204) {
         @Suppress("UNCHECKED_CAST")
