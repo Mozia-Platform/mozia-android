@@ -15,6 +15,7 @@ class RecordsApi(private val config: MoziaConfig) {
         params.skip?.let { qs.add("skip=$it") }
         params.cursor?.let { qs.add("cursor=$it") }
         params.cursorDirection?.let { qs.add("cursor_direction=$it") }
+        if (params.includeTotal == false) qs.add("include_total=false")
         val query = if (qs.isEmpty()) "" else "?" + qs.joinToString("&")
         return request(config, appPath(appId, "/collections/$collectionId/records$query"))
     }

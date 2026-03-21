@@ -21,7 +21,8 @@ data class QueryParams(
     val limit: Int? = null,
     val skip: Int? = null,
     val cursor: String? = null,
-    @SerializedName("cursor_direction") val cursorDirection: String? = null
+    @SerializedName("cursor_direction") val cursorDirection: String? = null,
+    @SerializedName("include_total") val includeTotal: Boolean? = null
 )
 
 data class MoziaRecord(
