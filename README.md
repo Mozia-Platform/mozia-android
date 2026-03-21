@@ -35,7 +35,7 @@ GlobalScope.launch {
     val client = mozia.withSession(auth.data.sessionToken)
 
     // Records
-    val records = client.records.query(1, 1, QueryParams(where = mapOf("status" to "active"), limit = 10))
+    val records = client.records.query(1, 1, QueryParams(where = mapOf("status" to "active"), limit = 10, includeTotal = false))
     client.records.create(1, 1, mapOf("title" to "Hello"))
     client.records.patch(1, 1, 1, mapOf("status" to "archived"))
 
@@ -50,7 +50,7 @@ GlobalScope.launch {
     client.functions.invoke(1, "myFunction", mapOf("foo" to "bar"))
 
     // LiveQuery (REST subscribe/unsubscribe)
-    val unsubscribe = mozia.livequery.subscribe(1, "posts", where = mapOf("status" to "published"), order = "-created_at")
+    val unsubscribe = mozia.livequery.subscribe(1, "posts", where = mapOf("status" to "published"), order = "-createdAt")
     // later: unsubscribe()
 }
 ```

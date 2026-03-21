@@ -6,5 +6,6 @@ package io.mozia.sdk
 class MoziaError(
     message: String,
     val status: Int,
+    val code: String? = null,
     val errors: Map<String, List<String>>? = null
 ) : Exception(message)

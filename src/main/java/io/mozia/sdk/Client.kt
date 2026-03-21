@@ -59,10 +59,11 @@ internal suspend inline fun <reified T> request(
         val errBody = response.body?.string() ?: "{}"
         val json = try { gson.fromJson(errBody, JsonObject::class.java) } catch (_: Exception) { JsonObject() }
         val message = json.get("message")?.asString ?: "Request failed: ${response.code}"
+        val code = json.get("code")?.asString
         val errors = json.get("errors")?.asJsonObject?.entrySet()?.associate { e ->
             e.key to ((e.value as? JsonArray)?.map { it.asString } ?: emptyList())
         }
-        throw MoziaError(message, response.code, errors)
+        throw MoziaError(message, response.code, code, errors)
     }
 
     if (response.code == 204) {
@@ -91,10 +92,11 @@ internal suspend inline fun <reified T> requestWithBody(
         val errBody = response.body?.string() ?: "{}"
         val json = try { gson.fromJson(errBody, JsonObject::class.java) } catch (_: Exception) { JsonObject() }
         val message = json.get("message")?.asString ?: "Request failed: ${response.code}"
+        val code = json.get("code")?.asString
         val errors = json.get("errors")?.asJsonObject?.entrySet()?.associate { e ->
             e.key to ((e.value as? JsonArray)?.map { it.asString } ?: emptyList())
         }
-        throw MoziaError(message, response.code, errors)
+        throw MoziaError(message, response.code, code, errors)
     }
     if (response.code == 204) {
         @Suppress("UNCHECKED_CAST")
