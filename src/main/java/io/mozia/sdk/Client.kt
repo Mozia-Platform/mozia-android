@@ -60,7 +60,11 @@ internal suspend inline fun <reified T> request(
         val json = try { gson.fromJson(errBody, JsonObject::class.java) } catch (_: Exception) { JsonObject() }
         val message = json.get("message")?.asString ?: "Request failed: ${response.code}"
         val code = json.get("code")?.asString
-        val errors = json.get("errors")?.asJsonObject?.entrySet()?.associate { e ->
+        // Tolerant on purpose. A server with nothing to say for a field answers
+        // `"errors": []`, and getAsJsonObject on an array throws IllegalStateException --
+        // the client crashed from inside the error path instead of reporting the failure
+        // it had been handed.
+        val errors = (json.get("errors") as? JsonObject)?.entrySet()?.associate { e ->
             e.key to ((e.value as? JsonArray)?.map { it.asString } ?: emptyList())
         }
         throw MoziaError(message, response.code, code, errors)
@@ -93,7 +97,11 @@ internal suspend inline fun <reified T> requestWithBody(
         val json = try { gson.fromJson(errBody, JsonObject::class.java) } catch (_: Exception) { JsonObject() }
         val message = json.get("message")?.asString ?: "Request failed: ${response.code}"
         val code = json.get("code")?.asString
-        val errors = json.get("errors")?.asJsonObject?.entrySet()?.associate { e ->
+        // Tolerant on purpose. A server with nothing to say for a field answers
+        // `"errors": []`, and getAsJsonObject on an array throws IllegalStateException --
+        // the client crashed from inside the error path instead of reporting the failure
+        // it had been handed.
+        val errors = (json.get("errors") as? JsonObject)?.entrySet()?.associate { e ->
             e.key to ((e.value as? JsonArray)?.map { it.asString } ?: emptyList())
         }
         throw MoziaError(message, response.code, code, errors)

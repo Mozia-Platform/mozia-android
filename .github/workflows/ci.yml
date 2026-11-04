@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'phase-0/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Compile, lint, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # jvmTarget is 17 in build.gradle.kts; CI must match or the toolchain silently
+      # compiles against something else.
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Compile
+        run: ./gradlew compileDebugKotlin --stacktrace
+
+      - name: Lint
+        run: ./gradlew lint --stacktrace
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Assemble the library
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
+          path: |
+            build/reports/
+            build/test-results/
+          retention-days: 7
+
+      # Public key types ship inside the APK. If the SDK ever starts sending a
+      # public-key write grant, the server refuses it -- but the client should not be
+      # constructing one.
+      - name: No public-key write grant is constructed
+        run: |
+          if grep -rn "public_key_permissions" src/main/ | grep -E "create|update|delete"; then
+            echo "::error::the SDK builds a public-key write grant"
+            exit 1
+          fi
+          echo "ok"

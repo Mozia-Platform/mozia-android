@@ -37,23 +37,42 @@ data class File(
     val id: Int,
     @SerializedName("app_id") val appId: Int,
     val filename: String,
-    val path: String,
+    val path: String? = null,
     @SerializedName("mime_type") val mimeType: String,
     val size: Int,
     @SerializedName("created_at") val createdAt: String
 )
 
+/**
+ * Optional device metadata recorded against the session and used to create or update a
+ * push installation. Only these three fields are accepted by the server.
+ */
+data class DeviceInfo(
+    @SerializedName("device_name") val deviceName: String? = null,
+    val os: String? = null,
+    val browser: String? = null
+)
+
+/**
+ * App-user signup payload.
+ *
+ * Everything but [deviceInfo] is required, and [passwordConfirmation] is not a
+ * formality: the server validates `password` with `confirmed`, so a signup without it
+ * is rejected with 422 rather than quietly accepted.
+ */
 data class SignupParams(
-    val email: String? = null,
-    val username: String? = null,
+    val name: String,
+    val email: String,
     val password: String,
-    val data: Map<String, Any>? = null
+    /** Must equal [password]. Sent as `password_confirmation`. */
+    @SerializedName("password_confirmation") val passwordConfirmation: String,
+    @SerializedName("device_info") val deviceInfo: DeviceInfo? = null
 )
 
 data class LoginParams(
-    val email: String? = null,
-    val username: String? = null,
-    val password: String
+    val email: String,
+    val password: String,
+    @SerializedName("device_info") val deviceInfo: DeviceInfo? = null
 )
 
 data class PushPayload(

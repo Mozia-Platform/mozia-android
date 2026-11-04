@@ -23,14 +23,32 @@ class RecordsApi(private val config: MoziaConfig) {
     suspend fun get(appId: AppId, collectionId: Int, recordId: Int): RecordResponse =
         request(config, appPath(appId, "/collections/$collectionId/records/$recordId"))
 
-    suspend fun create(appId: AppId, collectionId: Int, data: Map<String, Any>): RecordResponse =
-        request(config, appPath(appId, "/collections/$collectionId/records"), "POST", gson.toJson(mapOf("data" to data)))
+    /**
+     * Creates a record.
+     *
+     * Requires an app-user session token — a public app key alone is not authorized to
+     * write. Without [acl] the record is owner-scoped: readable and writable by its
+     * creator only.
+     */
+    @JvmOverloads
+    suspend fun create(appId: AppId, collectionId: Int, data: Map<String, Any>, acl: Map<String, Any>? = null): RecordResponse =
+        request(config, appPath(appId, "/collections/$collectionId/records"), "POST", gson.toJson(writeBody(data, acl)))
 
-    suspend fun update(appId: AppId, collectionId: Int, recordId: Int, data: Map<String, Any>): RecordResponse =
-        request(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "PUT", gson.toJson(mapOf("data" to data)))
+    /** Updates a record. Only the record's creator may pass [acl]. */
+    @JvmOverloads
+    suspend fun update(appId: AppId, collectionId: Int, recordId: Int, data: Map<String, Any>, acl: Map<String, Any>? = null): RecordResponse =
+        request(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "PUT", gson.toJson(writeBody(data, acl)))
 
-    suspend fun patch(appId: AppId, collectionId: Int, recordId: Int, data: Map<String, Any>): RecordResponse =
-        request(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "PATCH", gson.toJson(mapOf("data" to data)))
+    private fun writeBody(data: Map<String, Any>, acl: Map<String, Any>?): Map<String, Any> =
+        if (acl != null) mapOf("data" to data, "acl" to acl) else mapOf("data" to data)
+
+    /**
+     * Partial update. Resolves to the same server-side handler as [update], so only the
+     * record's creator may pass [acl].
+     */
+    @JvmOverloads
+    suspend fun patch(appId: AppId, collectionId: Int, recordId: Int, data: Map<String, Any>, acl: Map<String, Any>? = null): RecordResponse =
+        request(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "PATCH", gson.toJson(writeBody(data, acl)))
 
     suspend fun delete(appId: AppId, collectionId: Int, recordId: Int) {
         request<Unit>(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "DELETE")

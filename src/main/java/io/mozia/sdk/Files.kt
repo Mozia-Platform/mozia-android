@@ -35,6 +35,22 @@ class FilesApi(private val config: MoziaConfig) {
         return requestWithBody(config, appPath(appId, "/files"), "POST", body)
     }
 
+    suspend fun downloadBytes(appId: AppId, fileId: Int): ByteArray = withContext(Dispatchers.IO) {
+        val builder = okhttp3.Request.Builder()
+            .url(config.baseUrl + appPath(appId, "/files/$fileId"))
+            .addHeader("Accept", "application/octet-stream")
+            .addHeader("X-Mozia-App-Key", config.appKey)
+        config.sessionToken?.let { builder.addHeader("X-Mozia-Session-Token", it) }
+
+        val response = httpClient.newCall(builder.get().build()).execute()
+        if (!response.isSuccessful) {
+            throw MoziaError("File download failed", response.code)
+        }
+
+        response.body?.bytes() ?: ByteArray(0)
+    }
+
+    @Deprecated("A bare URL is not authenticated. Use downloadBytes instead.")
     fun getUrl(appId: AppId, fileId: Int): String =
         config.baseUrl + appPath(appId, "/files/$fileId")
 
