@@ -38,4 +38,7 @@ dependencies {
     // The SDK had no test source set at all, so nothing verified what it actually
     // sends. The signup body is validated field by field by the server.
     testImplementation("junit:junit:4.13.2")
+    // Same version as the okhttp already in use: exercises the real request path
+    // against a local server instead of reaching for a second HTTP stack.
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

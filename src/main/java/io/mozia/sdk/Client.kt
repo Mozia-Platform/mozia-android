@@ -3,6 +3,7 @@ package io.mozia.sdk
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -75,7 +76,12 @@ internal suspend inline fun <reified T> request(
         Unit as T
     } else {
         val respBody = response.body?.string() ?: "{}"
-        gson.fromJson(respBody, T::class.java)
+        // TypeToken, not T::class.java: the class literal erases the generic argument,
+        // so a PaginatedResponse<MoziaRecord> parsed as a raw type and Gson filled
+        // `data` with its own LinkedTreeMap. That survived parsing and threw
+        // ClassCastException later, at the caller's first element access. T is reified
+        // here, so the TypeToken captures the full generic type.
+        gson.fromJson(respBody, object : TypeToken<T>() {}.type)
     }
 }
 
@@ -110,6 +116,9 @@ internal suspend inline fun <reified T> requestWithBody(
         @Suppress("UNCHECKED_CAST")
         Unit as T
     } else {
-        gson.fromJson(response.body?.string() ?: "{}", T::class.java)
+        // Same reason as the branch above: the class literal would erase any generic
+        // argument. This path returns non-generic types today, so it does not fail
+        // yet -- which is exactly why it is worth not leaving behind.
+        gson.fromJson(response.body?.string() ?: "{}", object : TypeToken<T>() {}.type)
     }
 }
