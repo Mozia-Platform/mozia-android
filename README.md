@@ -1,4 +1,19 @@
-# Mozia Android SDK
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/mozia-wordmark-panel.png">
+    <img src=".github/assets/mozia-wordmark.png" alt="Mozia" width="320">
+  </picture>
+</p>
+
+<p align="center">
+  <strong>Your Backend. Your Database. Your Hosting.</strong>
+</p>
+
+<p align="center">The Kotlin client for Mozia — coroutines, OkHttp and Gson.</p>
+
+---
+
+> **Availability.** **No published artifact.** Nothing exists under `io.mozia`.
 
 Mozia Kotlin SDK for Android — a thin wrapper around the Mozia MBaaS API.
 
