@@ -1,0 +1,126 @@
+# Mozia Android SDK on CircleCI (CIRCLECI-ADOPTION-01).
+#
+# A companion to .github/workflows/ci.yml while GitHub Actions is unavailable (the
+# organization's included Actions allowance is exhausted). Same Gradle tasks on the same
+# JDK 17; nothing here publishes. No emulator: compile, lint, JVM unit tests and the release
+# AAR only. Instrumentation tests do not exist in this repository today; if they are added,
+# they belong in a separate, manually approved job.
+#
+# Cost controls (CircleCI Free plan, Docker medium = 10 credits/min; Gradle with Android
+# lint needs the 4 GB of medium): one automatic job on the branches in the filter; no orbs,
+# schedules or parallelism. No secrets are needed.
+
+version: 2.1
+
+# Pinned exactly. Verified on Docker Hub (active, amd64) on 2026-11-14. It ships JDK 8, 17,
+# 21 and 25 with 21 as the default; Gradle 8.4 cannot run on 21, so the job selects 17
+# (the version ci.yml uses). It installs platforms;android-34, this library's compileSdk.
+executors:
+  android:
+    docker:
+      - image: cimg/android:2026.11.1
+    resource_class: medium
+    environment:
+      # Fit Gradle and the Kotlin compiler into 4 GB, and keep the daemon out of a CI job.
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx2g -Dkotlin.compiler.execution.strategy=in-process
+
+jobs:
+  android-checks:
+    executor: android
+    steps:
+      - checkout
+      - run:
+          name: Image setup:JDK 17 (the image defaults to 21)
+          command: |
+            set -euo pipefail
+            sudo update-java-alternatives -s java-1.17.0-openjdk-amd64
+            echo 'export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64' >> "$BASH_ENV"
+      - run:
+          name: Java is 17
+          command: |
+            set -euo pipefail
+            java -version 2>&1 | tee /dev/stderr | head -1 | grep -q '"17\.' || { echo "expected JDK 17"; exit 1; }
+      # gradle/actions/wrapper-validation in ci.yml checks the jar against every official
+      # Gradle checksum. This jar is the official wrapper of Gradle 9.0.0/9.1.0 (verified
+      # against services.gradle.org on 2026-11-14); any change to it fails here until re-verified.
+      - run:
+          name: The Gradle wrapper jar is the official one
+          command: |
+            set -euo pipefail
+            echo "76805e32c009c0cf0dd5d206bddc9fb22ea42e84db904b764f3047de095493f3  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c - 2>/dev/null \
+              || echo "76805e32c009c0cf0dd5d206bddc9fb22ea42e84db904b764f3047de095493f3  gradle/wrapper/gradle-wrapper.jar" | shasum -a 256 -c -
+      - restore_cache:
+          keys:
+            - gradle-v1-jdk17-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "build.gradle.kts" }}-{{ checksum "settings.gradle.kts" }}
+      - run:
+          name: Record the environment
+          command: |
+            set -euo pipefail
+            mkdir -p test-results
+            {
+              echo "repository: ${CIRCLE_PROJECT_USERNAME:-}/${CIRCLE_PROJECT_REPONAME:-}"
+              echo "commit:     ${CIRCLE_SHA1:-}"
+              echo "branch:     ${CIRCLE_BRANCH:-}"
+              echo "job:        ${CIRCLE_JOB:-} #${CIRCLE_BUILD_NUM:-}"
+              echo "os:         $(uname -srm)"
+              echo "java:       $(java -version 2>&1 | head -1)"
+              echo "gradle:     $(sed -n 's/^distributionUrl=.*gradle-\(.*\)-bin.zip/\1/p' gradle/wrapper/gradle-wrapper.properties)"
+              echo "android:    ${ANDROID_HOME:-unset}"
+            } | tee test-results/environment.txt
+      - run:
+          name: Compile
+          command: ./gradlew compileDebugKotlin --stacktrace
+      - run:
+          name: Lint
+          command: ./gradlew lint --stacktrace
+      - run:
+          name: Unit tests
+          command: ./gradlew testDebugUnitTest --stacktrace
+      - run:
+          name: Unit test summary (at least 8, none skipped)
+          when: always
+          command: |
+            set -euo pipefail
+            python3 - \<<'PY'
+            import glob, sys, xml.etree.ElementTree as E
+            t = f = e = s = 0
+            for p in glob.glob('build/test-results/testDebugUnitTest/*.xml'):
+                r = E.parse(p).getroot()
+                t += int(r.get('tests')); f += int(r.get('failures')); e += int(r.get('errors')); s += int(r.get('skipped'))
+            print(f"tests={t} failures={f} errors={e} skipped={s}")
+            sys.exit(0 if t >= 8 and f == e == s == 0 else 1)
+            PY
+      - run:
+          name: Assemble the library
+          command: ./gradlew assembleRelease --stacktrace && ls -la build/outputs/aar/
+      - run:
+          name: No public-key write grant is constructed
+          command: |
+            if grep -rn "public_key_permissions" src/main/ | grep -E "create|update|delete"; then
+              echo "the SDK builds a public-key write grant"; exit 1
+            fi
+            echo "ok"
+      - save_cache:
+          key: gradle-v1-jdk17-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "build.gradle.kts" }}-{{ checksum "settings.gradle.kts" }}
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+      - store_test_results:
+          path: build/test-results
+      - store_artifacts:
+          path: build/reports
+          destination: reports
+      - store_artifacts:
+          path: test-results
+          destination: android-checks
+
+workflows:
+  checks:
+    jobs:
+      - android-checks:
+          filters:
+            branches:
+              only:
+                - main
+                - develop
+                - /^(phase-0|fix|feat|chore|ci|security|brand|docs)\/.+/
