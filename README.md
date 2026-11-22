@@ -13,80 +13,148 @@
 
 ---
 
-> **Availability.** **No published artifact.** Nothing exists under `io.mozia`.
+> **Availability.** **Not published.** There is no artifact on Maven Central, Google Maven or
+> JitPack, under any coordinate. Version 0.2.0 is built and tested from source against Mozia
+> Core 1.0.0. The coordinates below are **provisional**: the Maven group is an open decision.
 
-Mozia Kotlin SDK for Android — a thin wrapper around the Mozia MBaaS API.
+Mozia Kotlin SDK for Android — a thin client for the Mozia Core 1.0 API: app-user auth, records,
+files and realtime record subscriptions.
 
 ## Installation
 
-Add to your app's `build.gradle.kts`:
+### Coordinates (provisional, not yet resolvable)
 
 ```kotlin
 dependencies {
-    implementation("io.mozia:android:0.1.0")  // or use local project
+    implementation("io.mozia:mozia-android:0.2.0") // provisional; not published
 }
 ```
 
-For local development, include the project:
+`group`, `artifactId` and `version` are set in `gradle.properties` (`mozia.publish.*`). The
+`io.mozia` group needs a verified Maven Central namespace and may change before a release.
 
-```kotlin
-implementation(project(":mozia-android"))
+### From source
+
+Build the AAR, sources and javadoc into a file repository inside this checkout (JDK 17):
+
+```bash
+./gradlew publishReleasePublicationToBuildLocalRepository
+# -> build/repo/io/mozia/mozia-android/0.2.0/
 ```
 
-## Quick Start
+and point a consuming project at it:
+
+```kotlin
+// settings.gradle.kts of the app
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("/path/to/mozia-android/build/repo") }
+    }
+}
+```
+
+Your app needs `<uses-permission android:name="android.permission.INTERNET" />`; the library
+does not declare it. Transitive dependencies: Gson 2.10.1 (`api`), OkHttp 4.12.0 and
+kotlinx-coroutines-android 1.7.3 (runtime), Kotlin stdlib 1.9.20.
+
+### R8 / ProGuard
+
+The AAR ships consumer rules (`consumer-rules.pro`) that keep what Gson needs: the generic
+signatures of the SDK's `TypeToken` subclasses and the fields of its model classes. A minified
+app needs nothing extra; `sample/` is built with `minifyEnabled true` and only those rules.
+
+## Quick start
 
 ```kotlin
 import io.mozia.sdk.*
-import kotlinx.coroutines.*
 
 val mozia = Mozia(MoziaConfig(
     serverURL = "https://your-mozia-server.com",
-    appKey = "your-app-key"
+    appKey = "your-public-client-key",
 ))
 
-// Auth
-GlobalScope.launch {
-    val auth = mozia.auth.login(1, LoginParams(email = "user@example.com", password = "secret"))
-    val client = mozia.withSession(auth.data.sessionToken)
+// In a coroutine, e.g. lifecycleScope.launch { ... }
+val auth = mozia.auth.signup(appId, SignupParams(
+    name = "Ada", email = "ada@example.com",
+    password = "Password123!", passwordConfirmation = "Password123!",
+))
+val client = mozia.withSession(auth.data.sessionToken)
 
-    // Records
-    val records = client.records.query(1, 1, QueryParams(where = mapOf("status" to "active"), limit = 10, includeTotal = false))
-    client.records.create(1, 1, mapOf("title" to "Hello"))
-    client.records.patch(1, 1, 1, mapOf("status" to "archived"))
+// Records (ids are Long: Core ids are bigint)
+val created = client.records.create(appId, collectionId, mapOf("title" to "Hello"))
+val page = client.records.query(appId, collectionId, QueryParams(
+    where = mapOf("status" to "active"), order = "-created_at", limit = 10, includeTotal = false,
+))
+client.records.patch(appId, collectionId, created.data.id, mapOf("status" to "archived"))
+val next = page.meta?.nextCursor   // pass back as QueryParams(cursor = next)
 
-    // Files
-    client.files.upload(1, java.io.File("path/to/photo.jpg"), "photo.jpg")
-    val downloaded = client.files.downloadBytes(1, fileId)
-
-    // Push
-    client.push.send(1, PushPayload(title = "Hi", body = "Hello!"))
-    client.push.register(1, deviceToken = "fcm-token", deviceType = "android")
-
-    // Cloud Functions
-    client.functions.invoke(1, "myFunction", mapOf("foo" to "bar"))
-
-    // LiveQuery (REST subscribe/unsubscribe)
-    val unsubscribe = mozia.livequery.subscribe(1, "posts", where = mapOf("status" to "published"), order = "-createdAt")
-    // later: unsubscribe()
-}
+// Files: upload streams from disk; anything over 50 MiB is refused before sending
+val file = client.files.upload(appId, java.io.File(path))
+val bytes = client.files.downloadBytes(appId, file.data.id)
 ```
+
+## Errors
+
+Every failure is a `MoziaError` with `status`, `code`, `message`, `errors` (validation messages
+per field) and `retryAfter` (seconds, when the server sends `Retry-After`). Server refusals carry
+Core's code (`VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMIT`,
+`PAYLOAD_TOO_LARGE`, `REALTIME_UNAVAILABLE`, ...); a 500 can come without a code. Failures raised
+on the device have `status == 0`: `NETWORK_ERROR` (see `cause`), `CLIENT_UNSUPPORTED`,
+`PAYLOAD_TOO_LARGE` (pre-upload check), `INVALID_RESPONSE`, and the realtime codes below. A
+malformed or HTML error body never crashes the client.
+
+## Realtime (Beta)
+
+Record subscriptions use Core's Reverb server (Pusher protocol 7) over OkHttp's WebSocket.
+The Reverb key, host, port and scheme must be given; there are no defaults:
+
+```kotlin
+val mozia = Mozia(MoziaConfig(
+    serverURL = "https://api.example.com",
+    appKey = "your-public-client-key",
+    realtime = RealtimeConfig(key = "<REVERB_APP_KEY>", host = "ws.example.com", port = 443, useTLS = true),
+)).withSession(sessionToken)
+
+val subscription = mozia.livequery.subscribe(appId, "posts", where = mapOf("status" to "published"),
+    listener = object : LiveQueryListener {
+        override fun onReady() { /* joined; called again after every recovery */ }
+        override fun onEvent(event: LiveQueryEvent) { /* CREATED, UPDATED, DELETED, REMOVED */ }
+        override fun onError(error: MoziaError) { /* final if subscription.state == CLOSED */ }
+    })
+// later
+subscription.unsubscribe()   // or subscription.cancel() where you cannot suspend
+```
+
+`subscribe` returns once the channel is joined, or throws: `REALTIME_NOT_CONFIGURED`,
+`REALTIME_UNAVAILABLE` (503), `FORBIDDEN` (403), `NOT_FOUND` (404, also for a collection the user
+may not read), `REALTIME_TRANSPORT_UNAVAILABLE` (the socket cannot be reached). Afterwards the
+subscription sends a heartbeat every 60 s, answers and sends `pusher:ping`, and reconnects with
+exponential backoff, registering again under the new socket id. Delivery is best effort and at
+most once: events published while disconnected are not replayed. Each subscription has its own
+WebSocket. Callbacks run on a background thread.
+
+## Push, Cloud Functions, installations: not available
+
+`push.send`, `push.register` and `functions.invoke` are deprecated and **always** throw
+`MoziaError` `CLIENT_UNSUPPORTED` without sending a request. In Mozia Core 1.0 these routes
+require a server key or a dashboard session — and push answers 501, cloud code 503 even then —
+and a server key must never ship in an app. Call them from your own backend.
 
 ## Key safety
 
 `appKey` in a client application must be a **public** key type — `javascript_key`,
 `client_key` or `dotnet_key`. Never ship a secret key (`rest_api_key`, `master_key`,
-`webhook_key`, `file_key`): a key compiled into an app or served in a bundle can be read
-from it, and secret keys carry write access to every record in the app.
+`webhook_key`, `file_key`): a key compiled into an app can be read from it, and secret keys
+carry write access to every record in the app.
 
-A public key authorizes analytics and payment intents, and reads plus realtime subscriptions
-**only on collections that have been opened to public keys**. It can also list the collections it
-is allowed to see. Nothing is open by default: a collection that has not been
-granted `public_key_permissions.read` answers 404, the same answer it gives for a collection that
-does not exist.
-
-**Record writes and file uploads require an app-user session token** — sign the user in, then use
-the session client — and those collections need `app_user_permissions` too. The server applies the
-record ACL on top of both.
+A public key reads (and subscribes to) only collections opened to public keys; nothing is open
+by default, and a collection without `public_key_permissions.read` answers 404. **Record writes
+and file uploads require an app-user session** — sign the user in and use `withSession(...)` —
+on collections with `app_user_permissions`. The record ACL applies on top: `MoziaRecord.isOwner`
+tells a user whether they created a record, and only the owner may change its `acl` (which Core
+returns to the owner only).
 
 Grant access with `mozia collections permissions --app <id> --collection <id> --public-read`
 (or `--app-user create,read`), or a `PUT /api/apps/{app}/collections/{id}` using a server-side key.
@@ -95,19 +163,26 @@ Grant access with `mozia collections permissions --app <id> --collection <id> --
 
 - **Auth**: `signup`, `login`, `logout`, `me`, `withSession`
 - **Records**: `query`, `get`, `create`, `update`, `patch`, `delete`
-- **Files**: `list`, `upload`, `uploadBytes`, `downloadBytes`, `getUrl` (deprecated), `delete`
-
-Mobile file operations require an authenticated app-user client created with `withSession(...)`. Public client keys alone cannot list or access files. Trusted server-side keys retain capability-scoped app-wide access.
-- **Push**: `send`, `register`
-- **Functions**: `invoke`
-- **LiveQuery**: `subscribe` (REST registration returns an opaque private channel; WebSocket events require a separately tested implementation)
+- **Files**: `list`, `upload`, `uploadBytes`, `downloadBytes`, `delete`, `getUrl` (deprecated)
+- **LiveQuery**: `subscribe` → `LiveQuerySubscription` (`unsubscribe`, `cancel`, `state`)
+- **Push / Functions**: deprecated, refused locally (see above)
 
 ## Requirements
 
-- Android minSdk 24
-- Kotlin 1.9+
-- Kotlin Coroutines
+- Android minSdk 24 (compileSdk 34)
+- Kotlin 1.9+, Kotlin Coroutines
+- Mozia Core 1.0.0
+
+## Development
+
+```bash
+./gradlew :testDebugUnitTest       # unit tests (MockWebServer), JDK 17
+./gradlew :sample:assembleRelease  # minified sample app (R8), see sample/README.md
+```
+
+The live suite (`src/test/java/io/mozia/sdk/live`) runs against a disposable Core with
+`./gradlew :testDebugUnitTest -Pmozia.live=true`; its header lists the environment it needs.
 
 ## License
 
-Apache 2.0
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
