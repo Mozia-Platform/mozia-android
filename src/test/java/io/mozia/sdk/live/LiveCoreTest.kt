@@ -400,6 +400,10 @@ class LiveCoreTest {
     }
 
     private fun shell(command: String) {
+        // `kill 0` signals the whole process group: the test JVM and the Gradle daemon. That is
+        // what an empty Reverb pid file turned REVERB_STOP into while instance.env was
+        // double-quoted (sourcing expanded `$(cat ...pid)` and `$!` too early).
+        check(!Regex("""\bkill\s+(0\b|;|$)""").containsMatchIn(command)) { "refusing to run `$command`" }
         val p = ProcessBuilder("bash", "-c", command).redirectErrorStream(true).start()
         p.inputStream.readBytes()
         assertTrue("`$command` did not finish", p.waitFor(30, TimeUnit.SECONDS))
