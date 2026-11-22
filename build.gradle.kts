@@ -90,6 +90,18 @@ extensions.getByType<LibraryAndroidComponentsExtension>().onVariants { variant -
     variant.sources.resources?.addGeneratedSourceDirectory(legalFiles, LegalFilesTask::outputDir)
 }
 
+// --- Live suite gating ------------------------------------------------------------------
+// io.mozia.sdk.live.* runs against a real Core, and only with -Pmozia.live=true. The normal
+// unit run leaves it out entirely instead of reporting it as skipped.
+tasks.withType<Test>().configureEach {
+    if (providers.gradleProperty("mozia.live").orNull == "true") {
+        filter { includeTestsMatching("io.mozia.sdk.live.*") }
+        outputs.upToDateWhen { false }
+    } else {
+        exclude("io/mozia/sdk/live/**")
+    }
+}
+
 // --- Publishing ---------------------------------------------------------------------------
 // Only to a file repository inside build/ (`publishReleasePublicationToBuildLocalRepository`):
 // no remote repository is declared, and nothing here writes to ~/.m2. A real release is an
