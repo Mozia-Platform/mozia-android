@@ -8,3 +8,4 @@ local.properties
 *.aab
 *.dex
 *.class
+/sample/build

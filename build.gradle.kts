@@ -3,6 +3,8 @@ import com.android.build.api.variant.LibraryAndroidComponentsExtension
 plugins {
     id("com.android.library") version "8.2.0"
     id("org.jetbrains.kotlin.android") version "1.9.20"
+    // Same AGP artifact; declared unapplied so sample/ resolves it from this build.
+    id("com.android.application") version "8.2.0" apply false
     `maven-publish`
     signing
 }
