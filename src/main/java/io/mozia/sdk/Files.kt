@@ -85,7 +85,11 @@ class FilesApi(private val config: MoziaConfig) {
             ?: "application/octet-stream".toMediaType()
 
     suspend fun downloadBytes(appId: AppId, fileId: Long): ByteArray = withContext(Dispatchers.IO) {
-        val request = authorizedRequest(config, appPath(appId, "/files/$fileId"), accept = "application/octet-stream")
+        // JSON first: Laravel renders a refusal as the JSON envelope only when the first
+        // acceptable type is JSON (`expectsJson()`). With `application/octet-stream` alone a
+        // missing file came back as an HTML 404 page with no code (found live against Core
+        // 1.0.0). The file itself is streamed whatever the Accept header says.
+        val request = authorizedRequest(config, appPath(appId, "/files/$fileId"), accept = "application/json, application/octet-stream;q=0.9")
             .get()
             .build()
         execute(request).use { response ->

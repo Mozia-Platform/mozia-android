@@ -163,6 +163,9 @@ class ErrorEnvelopeTest {
         assertEquals("FORBIDDEN", e.code)
         assertEquals("You may not read this file.", e.message)
         val req = server.takeRequest()
+        // Core (Laravel expectsJson) answers with the envelope only if JSON is the first
+        // acceptable type; with octet-stream alone a 404 was an HTML page without a code.
+        assertTrue(req.getHeader("Accept")!!.startsWith("application/json"))
         assertEquals("mz_test_key", req.getHeader("X-Mozia-App-Key"))
         assertEquals("session", req.getHeader("X-Mozia-Session-Token"))
     }
