@@ -15,8 +15,19 @@ data class PaginatedResponse<T>(
     )
 }
 
+/**
+ * Record query options, sent as Core's query parameters (`RecordQueryParser`).
+ *
+ * @param where Conditions as a JSON object, e.g. `mapOf("status" to "active")`,
+ *   `mapOf("n" to mapOf("\$gte" to 5))`, `mapOf("\$or" to listOf(...))`. A `null` value is
+ *   sent as JSON `null`.
+ * @param order One field, `-` prefixed for descending, e.g. `-created_at`.
+ * @param cursor An opaque `next_cursor`/`prev_cursor` from a previous page's meta.
+ * @param cursorDirection `after` (default on the server) or `before`.
+ * @param includeTotal `false` omits `meta.total` (cheaper on large collections).
+ */
 data class QueryParams(
-    val where: Map<String, Any>? = null,
+    val where: Map<String, Any?>? = null,
     val order: String? = null,
     val limit: Int? = null,
     val skip: Int? = null,

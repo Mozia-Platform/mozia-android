@@ -1,13 +1,17 @@
 package io.mozia.sdk
 
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import com.google.gson.ToNumberPolicy
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -22,7 +26,17 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
-internal val gson = Gson()
+internal val gson: Gson = GsonBuilder()
+    // Untyped JSON numbers (record `data`, `acl`) become Long when integral and Double
+    // otherwise. Gson's default made every number a Double, so a bigint stored in a record
+    // came back rounded once it passed 2^53, and `1` read back as `1.0`.
+    .setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE)
+    // Send `<`, `>`, `=`, `&` and `'` as themselves, not as \u003c-style escapes.
+    .disableHtmlEscaping()
+    .create()
+
+/** For `where`: a `null` value is a real condition (`field == null`), not an absent key. */
+internal val queryGson: Gson = gson.newBuilder().serializeNulls().create()
 internal val httpClient = OkHttpClient.Builder()
     .connectTimeout(30, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
@@ -36,8 +50,18 @@ private val JSON = "application/json".toMediaType()
  */
 typealias AppId = Any
 
+/**
+ * `/api/apps/{appId}{path}`. The app id is percent-encoded as one path segment, so a
+ * string id can never add segments or a query of its own.
+ */
 fun appPath(appId: AppId, path: String): String =
-    "/api/apps/${appId}$path"
+    "/api/apps/${encodePathSegment(appId.toString())}$path"
+
+internal fun encodePathSegment(value: String): String =
+    java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+/** A query string as (name, value) pairs, in order. Values are encoded when the URL is built. */
+internal typealias Query = List<Pair<String, String>>
 
 /**
  * Thin HTTP wrapper for Mozia API requests.
@@ -46,7 +70,8 @@ internal suspend inline fun <reified T> request(
     config: MoziaConfig,
     path: String,
     method: String = "GET",
-    body: String? = null
+    body: String? = null,
+    query: Query = emptyList(),
 ): T {
     val requestBody = when (method) {
         "GET", "DELETE" -> null
@@ -58,7 +83,7 @@ internal suspend inline fun <reified T> request(
     // caller's first element access. T is reified here, so the TypeToken captures the
     // full generic type.
     @Suppress("UNCHECKED_CAST")
-    return send(config, path, method, requestBody, object : TypeToken<T>() {}.type) as T
+    return send(config, path, method, requestBody, object : TypeToken<T>() {}.type, query) as T
 }
 
 internal suspend inline fun <reified T> requestWithBody(
@@ -71,10 +96,26 @@ internal suspend inline fun <reified T> requestWithBody(
     return send(config, path, method, requestBody, object : TypeToken<T>() {}.type) as T
 }
 
+/**
+ * The request URL. Query values go through [HttpUrl.Builder.addQueryParameter], which
+ * percent-encodes everything PHP's `parse_str` would otherwise reinterpret: `+` (a space to
+ * PHP), `&`, `=`, `#`, `/`, spaces and non-ASCII text as UTF-8.
+ */
+internal fun buildUrl(config: MoziaConfig, path: String, query: Query = emptyList()): HttpUrl {
+    val base = (config.baseUrl + path).toHttpUrl()
+    if (query.isEmpty()) return base
+    return base.newBuilder().apply { query.forEach { (name, value) -> addQueryParameter(name, value) } }.build()
+}
+
 /** Request builder carrying the client credentials: app key, and the session when set. */
-internal fun authorizedRequest(config: MoziaConfig, path: String, accept: String = "application/json"): Request.Builder {
+internal fun authorizedRequest(
+    config: MoziaConfig,
+    path: String,
+    accept: String = "application/json",
+    query: Query = emptyList(),
+): Request.Builder {
     val builder = Request.Builder()
-        .url(config.baseUrl + path)
+        .url(buildUrl(config, path, query))
         .header("Accept", accept)
         .header("X-Mozia-App-Key", config.appKey)
     config.sessionToken?.let { builder.header("X-Mozia-Session-Token", it) }
@@ -98,8 +139,9 @@ internal suspend fun send(
     method: String,
     requestBody: RequestBody?,
     type: Type,
+    query: Query = emptyList(),
 ): Any = withContext(Dispatchers.IO) {
-    val request = authorizedRequest(config, path).method(method, requestBody).build()
+    val request = authorizedRequest(config, path, query = query).method(method, requestBody).build()
     // `use`: the body is closed on every path, including a 204 and a throw.
     execute(request).use { response ->
         if (!response.isSuccessful) throw errorFrom(response)

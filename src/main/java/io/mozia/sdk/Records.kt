@@ -8,16 +8,19 @@ class RecordsApi(private val config: MoziaConfig) {
         collectionId: Int,
         params: QueryParams = QueryParams()
     ): PaginatedResponse<MoziaRecord> {
-        val qs = mutableListOf<String>()
-        params.where?.let { qs.add("where=${java.net.URLEncoder.encode(gson.toJson(it), "UTF-8")}") }
-        params.order?.let { qs.add("order=$it") }
-        params.limit?.let { qs.add("limit=$it") }
-        params.skip?.let { qs.add("skip=$it") }
-        params.cursor?.let { qs.add("cursor=$it") }
-        params.cursorDirection?.let { qs.add("cursorDirection=$it") }
-        if (params.includeTotal == false) qs.add("includeTotal=false")
-        val query = if (qs.isEmpty()) "" else "?" + qs.joinToString("&")
-        return request(config, appPath(appId, "/collections/$collectionId/records$query"))
+        // Built as pairs and encoded by the URL builder. The cursor used to be appended
+        // raw: Core cursors are standard base64, and PHP decodes a literal `+` in a query
+        // string as a space, so a cursor containing `+` came back as a 422 invalid cursor.
+        val query = buildList {
+            params.where?.let { add("where" to queryGson.toJson(it)) }
+            params.order?.let { add("order" to it) }
+            params.limit?.let { add("limit" to it.toString()) }
+            params.skip?.let { add("skip" to it.toString()) }
+            params.cursor?.let { add("cursor" to it) }
+            params.cursorDirection?.let { add("cursorDirection" to it) }
+            if (params.includeTotal == false) add("includeTotal" to "false")
+        }
+        return request(config, appPath(appId, "/collections/$collectionId/records"), query = query)
     }
 
     suspend fun get(appId: AppId, collectionId: Int, recordId: Int): RecordResponse =

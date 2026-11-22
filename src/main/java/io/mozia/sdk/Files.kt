@@ -22,7 +22,7 @@ data class FileResponse(val data: File)
 
 class FilesApi(private val config: MoziaConfig) {
     suspend fun list(appId: AppId, limit: Int = 20, offset: Int = 0): FileListResponse =
-        request(config, appPath(appId, "/files?limit=$limit&skip=$offset"))
+        request(config, appPath(appId, "/files"), query = listOf("limit" to "$limit", "skip" to "$offset"))
 
     suspend fun upload(appId: AppId, file: JvmFile, filename: String? = null): FileResponse =
         uploadBytes(appId, file.readBytes(), filename ?: file.name)
