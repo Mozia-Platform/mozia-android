@@ -75,6 +75,7 @@ internal suspend inline fun <reified T> request(
     method: String = "GET",
     body: String? = null,
     query: Query = emptyList(),
+    headers: Map<String, String> = emptyMap(),
 ): T {
     val requestBody = when (method) {
         "GET", "DELETE" -> null
@@ -86,7 +87,7 @@ internal suspend inline fun <reified T> request(
     // caller's first element access. T is reified here, so the TypeToken captures the
     // full generic type.
     @Suppress("UNCHECKED_CAST")
-    return send(config, path, method, requestBody, object : TypeToken<T>() {}.type, query) as T
+    return send(config, path, method, requestBody, object : TypeToken<T>() {}.type, query, headers) as T
 }
 
 internal suspend inline fun <reified T> requestWithBody(
@@ -143,8 +144,11 @@ internal suspend fun send(
     requestBody: RequestBody?,
     type: Type,
     query: Query = emptyList(),
+    headers: Map<String, String> = emptyMap(),
 ): Any = withContext(Dispatchers.IO) {
-    val request = authorizedRequest(config, path, query = query).method(method, requestBody).build()
+    val builder = authorizedRequest(config, path, query = query).method(method, requestBody)
+    headers.forEach { (name, value) -> builder.header(name, value) }
+    val request = builder.build()
     // `use`: the body is closed on every path, including a 204 and a throw.
     execute(request).use { response ->
         if (!response.isSuccessful) throw errorFrom(response)

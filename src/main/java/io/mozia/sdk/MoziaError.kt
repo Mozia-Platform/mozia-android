@@ -33,6 +33,9 @@ class MoziaError @JvmOverloads constructor(
         const val CLIENT_UNSUPPORTED = "CLIENT_UNSUPPORTED"
         const val NETWORK_ERROR = "NETWORK_ERROR"
         const val INVALID_RESPONSE = "INVALID_RESPONSE"
+        const val REALTIME_NOT_CONFIGURED = "REALTIME_NOT_CONFIGURED"
+        const val REALTIME_TRANSPORT_UNAVAILABLE = "REALTIME_TRANSPORT_UNAVAILABLE"
+        const val REALTIME_SUBSCRIPTION_EXPIRED = "REALTIME_SUBSCRIPTION_EXPIRED"
 
         // Core envelope codes the SDK itself refers to.
         const val UNAUTHENTICATED = "UNAUTHENTICATED"
@@ -41,5 +44,6 @@ class MoziaError @JvmOverloads constructor(
         const val VALIDATION_ERROR = "VALIDATION_ERROR"
         const val RATE_LIMIT = "RATE_LIMIT"
         const val PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
+        const val REALTIME_UNAVAILABLE = "REALTIME_UNAVAILABLE"
     }
 }
