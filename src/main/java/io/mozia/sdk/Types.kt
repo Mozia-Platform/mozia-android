@@ -36,22 +36,45 @@ data class QueryParams(
     @SerializedName("include_total") val includeTotal: Boolean? = null
 )
 
+/**
+ * A record as Core's `RecordResource` returns it.
+ *
+ * Ids are [Long]: Core ids are `bigint`, and an `Int` failed to decode past 2^31.
+ *
+ * @property data The fields visible to the caller (hidden fields are left out). Integral
+ *   JSON numbers decode as [Long], others as [Double].
+ * @property acl The record's ACL. Core returns it only to principals that may change it —
+ *   for an app user, the record's creator — and leaves it out otherwise (`null` here).
+ * @property isOwner Whether the signed-in app user created the record. Only the creator may
+ *   pass an `acl` on update. Sent for app-user sessions only.
+ * @property createdBy The creating app user's id, sent alongside [acl].
+ * @property included Related records requested with `include`.
+ */
 data class MoziaRecord(
-    val id: Int,
-    @SerializedName("collection_id") val collectionId: Int,
-    val data: Map<String, Any>,
+    val id: Long,
+    @SerializedName("collection_id") val collectionId: Long,
+    val data: Map<String, Any?>,
     @SerializedName("created_at") val createdAt: String,
-    @SerializedName("updated_at") val updatedAt: String
+    @SerializedName("updated_at") val updatedAt: String,
+    @SerializedName("app_id") val appId: Long? = null,
+    val acl: Map<String, Any?>? = null,
+    @SerializedName("is_owner") val isOwner: Boolean? = null,
+    @SerializedName("created_by") val createdBy: Long? = null,
+    val included: Map<String, Any?>? = null,
 )
 
+/** File metadata as Core's `FileResource` returns it. Core never returns a storage path. */
 data class File(
-    val id: Int,
-    @SerializedName("app_id") val appId: Int,
+    val id: Long,
+    @SerializedName("app_id") val appId: Long,
     val filename: String,
+    @Deprecated("Core does not return storage paths; always null.")
     val path: String? = null,
     @SerializedName("mime_type") val mimeType: String,
-    val size: Int,
-    @SerializedName("created_at") val createdAt: String
+    val size: Long,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("app_user_id") val appUserId: Long? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null,
 )
 
 /**
@@ -90,16 +113,16 @@ data class PushPayload(
     val title: String,
     val body: String,
     val data: Map<String, Any>? = null,
-    @SerializedName("user_ids") val userIds: List<Int>? = null,
+    @SerializedName("user_ids") val userIds: List<Long>? = null,
     val channels: List<String>? = null
 )
 
 data class Installation(
-    val id: Int,
-    @SerializedName("app_id") val appId: Int,
+    val id: Long,
+    @SerializedName("app_id") val appId: Long,
     val platform: String,
     val token: String,
-    @SerializedName("user_id") val userId: Int? = null,
+    @SerializedName("user_id") val userId: Long? = null,
     val channels: List<String>? = null,
     @SerializedName("created_at") val createdAt: String
 )

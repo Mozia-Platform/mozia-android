@@ -35,7 +35,7 @@ class FilesApi(private val config: MoziaConfig) {
         return requestWithBody(config, appPath(appId, "/files"), "POST", body)
     }
 
-    suspend fun downloadBytes(appId: AppId, fileId: Int): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun downloadBytes(appId: AppId, fileId: Long): ByteArray = withContext(Dispatchers.IO) {
         val request = authorizedRequest(config, appPath(appId, "/files/$fileId"), accept = "application/octet-stream")
             .get()
             .build()
@@ -53,10 +53,10 @@ class FilesApi(private val config: MoziaConfig) {
     }
 
     @Deprecated("A bare URL is not authenticated. Use downloadBytes instead.")
-    fun getUrl(appId: AppId, fileId: Int): String =
+    fun getUrl(appId: AppId, fileId: Long): String =
         config.baseUrl + appPath(appId, "/files/$fileId")
 
-    suspend fun delete(appId: AppId, fileId: Int) {
+    suspend fun delete(appId: AppId, fileId: Long) {
         request<Unit>(config, appPath(appId, "/files/$fileId"), "DELETE")
     }
 }

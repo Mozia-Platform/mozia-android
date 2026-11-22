@@ -5,14 +5,14 @@ data class RecordResponse(val data: MoziaRecord)
 class RecordsApi(private val config: MoziaConfig) {
     suspend fun query(
         appId: AppId,
-        collectionId: Int,
+        collectionId: Long,
         params: QueryParams = QueryParams()
     ): PaginatedResponse<MoziaRecord> {
         // Built as pairs and encoded by the URL builder. The cursor used to be appended
         // raw: Core cursors are standard base64, and PHP decodes a literal `+` in a query
         // string as a space, so a cursor containing `+` came back as a 422 invalid cursor.
         val query = buildList {
-            params.where?.let { add("where" to queryGson.toJson(it)) }
+            params.where?.let { add("where" to nullKeepingGson.toJson(it)) }
             params.order?.let { add("order" to it) }
             params.limit?.let { add("limit" to it.toString()) }
             params.skip?.let { add("skip" to it.toString()) }
@@ -23,7 +23,7 @@ class RecordsApi(private val config: MoziaConfig) {
         return request(config, appPath(appId, "/collections/$collectionId/records"), query = query)
     }
 
-    suspend fun get(appId: AppId, collectionId: Int, recordId: Int): RecordResponse =
+    suspend fun get(appId: AppId, collectionId: Long, recordId: Long): RecordResponse =
         request(config, appPath(appId, "/collections/$collectionId/records/$recordId"))
 
     /**
@@ -34,15 +34,15 @@ class RecordsApi(private val config: MoziaConfig) {
      * creator only.
      */
     @JvmOverloads
-    suspend fun create(appId: AppId, collectionId: Int, data: Map<String, Any>, acl: Map<String, Any>? = null): RecordResponse =
-        request(config, appPath(appId, "/collections/$collectionId/records"), "POST", gson.toJson(writeBody(data, acl)))
+    suspend fun create(appId: AppId, collectionId: Long, data: Map<String, Any?>, acl: Map<String, Any?>? = null): RecordResponse =
+        request(config, appPath(appId, "/collections/$collectionId/records"), "POST", nullKeepingGson.toJson(writeBody(data, acl)))
 
     /** Updates a record. Only the record's creator may pass [acl]. */
     @JvmOverloads
-    suspend fun update(appId: AppId, collectionId: Int, recordId: Int, data: Map<String, Any>, acl: Map<String, Any>? = null): RecordResponse =
-        request(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "PUT", gson.toJson(writeBody(data, acl)))
+    suspend fun update(appId: AppId, collectionId: Long, recordId: Long, data: Map<String, Any?>, acl: Map<String, Any?>? = null): RecordResponse =
+        request(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "PUT", nullKeepingGson.toJson(writeBody(data, acl)))
 
-    private fun writeBody(data: Map<String, Any>, acl: Map<String, Any>?): Map<String, Any> =
+    private fun writeBody(data: Map<String, Any?>, acl: Map<String, Any?>?): Map<String, Any> =
         if (acl != null) mapOf("data" to data, "acl" to acl) else mapOf("data" to data)
 
     /**
@@ -50,10 +50,10 @@ class RecordsApi(private val config: MoziaConfig) {
      * record's creator may pass [acl].
      */
     @JvmOverloads
-    suspend fun patch(appId: AppId, collectionId: Int, recordId: Int, data: Map<String, Any>, acl: Map<String, Any>? = null): RecordResponse =
-        request(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "PATCH", gson.toJson(writeBody(data, acl)))
+    suspend fun patch(appId: AppId, collectionId: Long, recordId: Long, data: Map<String, Any?>, acl: Map<String, Any?>? = null): RecordResponse =
+        request(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "PATCH", nullKeepingGson.toJson(writeBody(data, acl)))
 
-    suspend fun delete(appId: AppId, collectionId: Int, recordId: Int) {
+    suspend fun delete(appId: AppId, collectionId: Long, recordId: Long) {
         request<Unit>(config, appPath(appId, "/collections/$collectionId/records/$recordId"), "DELETE")
     }
 }

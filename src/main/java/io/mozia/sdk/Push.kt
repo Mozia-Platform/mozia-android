@@ -19,7 +19,7 @@ class PushApi(private val config: MoziaConfig) {
         appId: AppId,
         deviceToken: String,
         deviceType: String = "android",
-        appUserId: Int? = null,
+        appUserId: Long? = null,
         appVersion: String? = null,
         locale: String? = null,
         pushType: String? = null

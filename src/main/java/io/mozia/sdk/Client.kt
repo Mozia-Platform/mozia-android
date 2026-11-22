@@ -35,8 +35,11 @@ internal val gson: Gson = GsonBuilder()
     .disableHtmlEscaping()
     .create()
 
-/** For `where`: a `null` value is a real condition (`field == null`), not an absent key. */
-internal val queryGson: Gson = gson.newBuilder().serializeNulls().create()
+/**
+ * For `where` and record `data`: a `null` value is meaningful there (`field == null` in a
+ * query, clearing a field in a write), not an absent key, so it is sent.
+ */
+internal val nullKeepingGson: Gson = gson.newBuilder().serializeNulls().create()
 internal val httpClient = OkHttpClient.Builder()
     .connectTimeout(30, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
