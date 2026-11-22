@@ -1,20 +1,25 @@
-# Mozia Android SDK on CircleCI (CIRCLECI-ADOPTION-01).
+# Mozia Android SDK on CircleCI.
 #
-# A companion to .github/workflows/ci.yml while GitHub Actions is unavailable (the
-# organization's included Actions allowance is exhausted). Same Gradle tasks on the same
-# JDK 17; nothing here publishes. No emulator: compile, lint, JVM unit tests and the release
-# AAR only. Instrumentation tests do not exist in this repository today; if they are added,
-# they belong in a separate, manually approved job.
+# The one CI of this repository while GitHub Actions is unavailable (the organization's
+# Actions allowance is exhausted; .github/workflows/ci.yml is kept for when it returns).
+# JDK 17 (Gradle 8.4 cannot run on 21). One job, no emulator, no secrets, nothing is
+# published anywhere: the publication goes to a file repository inside build/ and is
+# inspected there.
+#
+# Not in CI, by design: the live suite (io.mozia.sdk.live, needs a running Core + Reverb,
+# `-Pmozia.live=true`) and the emulator run of the minified sample app. Both are run locally
+# and recorded in the release evidence; an emulator job would need a machine executor and
+# owner approval for the credits.
 #
 # Cost controls (CircleCI Free plan, Docker medium = 10 credits/min; Gradle with Android
-# lint needs the 4 GB of medium): one automatic job on the branches in the filter; no orbs,
-# schedules or parallelism. No secrets are needed.
+# lint and R8 needs the 4 GB of medium): one automatic job on the branches in the filter;
+# no orbs, schedules or parallelism.
 
 version: 2.1
 
 # Pinned exactly. Verified on Docker Hub (active, amd64) on 2026-11-14. It ships JDK 8, 17,
-# 21 and 25 with 21 as the default; Gradle 8.4 cannot run on 21, so the job selects 17
-# (the version ci.yml uses). It installs platforms;android-34, this library's compileSdk.
+# 21 and 25 with 21 as the default; the job selects 17. It installs platforms;android-34,
+# the compileSdk of the library and the sample.
 executors:
   android:
     docker:
@@ -40,9 +45,8 @@ jobs:
           command: |
             set -euo pipefail
             java -version 2>&1 | tee /dev/stderr | head -1 | grep -q '"17\.' || { echo "expected JDK 17"; exit 1; }
-      # gradle/actions/wrapper-validation in ci.yml checks the jar against every official
-      # Gradle checksum. This jar is the official wrapper of Gradle 9.0.0/9.1.0 (verified
-      # against services.gradle.org on 2026-11-14); any change to it fails here until re-verified.
+      # The jar is the official wrapper of Gradle 9.0.0/9.1.0 (verified against
+      # services.gradle.org on 2026-11-14); any change to it fails here until re-verified.
       - run:
           name: The Gradle wrapper jar is the official one
           command: |
@@ -51,7 +55,7 @@ jobs:
               || echo "76805e32c009c0cf0dd5d206bddc9fb22ea42e84db904b764f3047de095493f3  gradle/wrapper/gradle-wrapper.jar" | shasum -a 256 -c -
       - restore_cache:
           keys:
-            - gradle-v1-jdk17-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "build.gradle.kts" }}-{{ checksum "settings.gradle.kts" }}
+            - gradle-v2-jdk17-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "build.gradle.kts" }}-{{ checksum "sample/build.gradle.kts" }}-{{ checksum "settings.gradle.kts" }}
       - run:
           name: Record the environment
           command: |
@@ -69,15 +73,15 @@ jobs:
             } | tee test-results/environment.txt
       - run:
           name: Compile
-          command: ./gradlew compileDebugKotlin --stacktrace
+          command: ./gradlew :compileDebugKotlin :sample:compileReleaseKotlin --stacktrace
       - run:
-          name: Lint
-          command: ./gradlew lint --stacktrace
+          name: Lint (library)
+          command: ./gradlew :lint --stacktrace
       - run:
-          name: Unit tests
-          command: ./gradlew testDebugUnitTest --stacktrace
+          name: Unit tests (live suite excluded)
+          command: ./gradlew :testDebugUnitTest --stacktrace
       - run:
-          name: Unit test summary (at least 8, none skipped)
+          name: Unit test summary (at least 76, none skipped)
           when: always
           command: |
             set -euo pipefail
@@ -88,20 +92,51 @@ jobs:
                 r = E.parse(p).getroot()
                 t += int(r.get('tests')); f += int(r.get('failures')); e += int(r.get('errors')); s += int(r.get('skipped'))
             print(f"tests={t} failures={f} errors={e} skipped={s}")
-            sys.exit(0 if t >= 8 and f == e == s == 0 else 1)
+            sys.exit(0 if t >= 76 and f == e == s == 0 else 1)
             PY
+      # The release AAR, and the sample app built with R8 (minifyEnabled, full mode) against
+      # the SDK's consumer rules only: a missing keep rule for Gson shows up here as a build
+      # that succeeds and an app that fails to decode, which is why the emulator run exists;
+      # this step proves the configuration compiles and shrinks.
       - run:
-          name: Assemble the library
-          command: ./gradlew assembleRelease --stacktrace && ls -la build/outputs/aar/
-      - run:
-          name: No public-key write grant is constructed
+          name: Assemble the library and the minified sample
           command: |
+            set -euo pipefail
+            ./gradlew :assembleRelease :sample:assembleRelease --stacktrace
+            ls -la build/outputs/aar/ sample/build/outputs/apk/release/
+      - run:
+          name: Publish to the build-local file repository and inspect it
+          command: |
+            set -euo pipefail
+            ./gradlew :publishReleasePublicationToBuildLocalRepository --stacktrace
+            group=$(sed -n 's/^mozia.publish.groupId=//p' gradle.properties | tr . /)
+            artifact=$(sed -n 's/^mozia.publish.artifactId=//p' gradle.properties)
+            version=$(sed -n 's/^mozia.publish.version=//p' gradle.properties)
+            dir="build/repo/$group/$artifact/$version"
+            for f in "$artifact-$version.aar" "$artifact-$version.pom" "$artifact-$version.module" "$artifact-$version-sources.jar" "$artifact-$version-javadoc.jar"; do
+              test -s "$dir/$f" || { echo "missing $dir/$f"; exit 1; }
+            done
+            pom="$dir/$artifact-$version.pom"
+            for needle in '<name>Mozia Android SDK</name>' '<name>Apache-2.0</name>' '<name>Mokhlas Hussein</name>' '<url>https://github.com/Mozia-Platform/mozia-android</url>' '<scm>'; do
+              grep -qF "$needle" "$pom" || { echo "POM lacks $needle"; exit 1; }
+            done
+            mkdir -p /tmp/aar && unzip -o -q "$dir/$artifact-$version.aar" -d /tmp/aar
+            grep -q 'com.google.gson.reflect.TypeToken' /tmp/aar/proguard.txt || { echo "consumer R8 rules missing from the AAR"; exit 1; }
+            unzip -l /tmp/aar/classes.jar | grep -q 'META-INF/mozia-android/LICENSE' || { echo "LICENSE missing"; exit 1; }
+            unzip -l /tmp/aar/classes.jar | grep -q 'META-INF/mozia-android/NOTICE' || { echo "NOTICE missing"; exit 1; }
+            find build/repo -type f | sort | tee test-results/published-files.txt
+      - run:
+          name: No server key and no public-key write grant in the client
+          command: |
+            if grep -rniE '"x-mozia-api-key"' src/main/; then
+              echo "the client constructs a server-key header (D1)"; exit 1
+            fi
             if grep -rn "public_key_permissions" src/main/ | grep -E "create|update|delete"; then
               echo "the SDK builds a public-key write grant"; exit 1
             fi
             echo "ok"
       - save_cache:
-          key: gradle-v1-jdk17-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "build.gradle.kts" }}-{{ checksum "settings.gradle.kts" }}
+          key: gradle-v2-jdk17-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "build.gradle.kts" }}-{{ checksum "sample/build.gradle.kts" }}-{{ checksum "settings.gradle.kts" }}
           paths:
             - ~/.gradle/caches
             - ~/.gradle/wrapper
@@ -110,6 +145,9 @@ jobs:
       - store_artifacts:
           path: build/reports
           destination: reports
+      - store_artifacts:
+          path: build/repo
+          destination: build-local-repo
       - store_artifacts:
           path: test-results
           destination: android-checks
@@ -123,4 +161,4 @@ workflows:
               only:
                 - main
                 - develop
-                - /^(phase-0|fix|feat|chore|ci|security|brand|docs)\/.+/
+                - /^(phase-0|fix|feat|chore|ci|security|brand|docs|remediation)\/.+/
