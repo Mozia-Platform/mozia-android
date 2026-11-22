@@ -1,11 +1,45 @@
 package io.mozia.sdk
 
 /**
- * API error with status code and optional validation errors.
+ * Every failure the SDK reports, from the server or from the client itself.
+ *
+ * A server refusal carries Core's envelope `{success:false, message, code, errors?}`:
+ * [status] is the HTTP status, [code] the envelope code (`VALIDATION_ERROR`, `FORBIDDEN`,
+ * `NOT_FOUND`, `RATE_LIMIT`, `PAYLOAD_TOO_LARGE`, `REALTIME_UNAVAILABLE`, ...), [errors]
+ * the per-field validation messages and [retryAfter] the `Retry-After` header of a 429 in
+ * seconds. A body that is not JSON, or a `null` message, still produces a MoziaError with a
+ * generic message rather than an exception from the parser.
+ *
+ * A failure raised on the device has [status] 0: [NETWORK_ERROR] (the request did not
+ * complete; see [cause]), [CLIENT_UNSUPPORTED] (a server-key feature, refused without a
+ * request), [PAYLOAD_TOO_LARGE] (a file over the 50 MiB upload limit, refused before
+ * upload), and the realtime codes documented on [LiveQueryApi].
  */
-class MoziaError(
+class MoziaError @JvmOverloads constructor(
     message: String,
     val status: Int,
     val code: String? = null,
-    val errors: Map<String, List<String>>? = null
-) : Exception(message)
+    val errors: Map<String, List<String>>? = null,
+    /** Seconds to wait before retrying, from a `Retry-After` header (429 responses). */
+    val retryAfter: Long? = null,
+    cause: Throwable? = null,
+) : Exception(message, cause) {
+
+    override fun toString(): String =
+        "MoziaError(status=$status, code=$code, message=$message)"
+
+    companion object {
+        // Raised by the client, never sent by Core.
+        const val CLIENT_UNSUPPORTED = "CLIENT_UNSUPPORTED"
+        const val NETWORK_ERROR = "NETWORK_ERROR"
+        const val INVALID_RESPONSE = "INVALID_RESPONSE"
+
+        // Core envelope codes the SDK itself refers to.
+        const val UNAUTHENTICATED = "UNAUTHENTICATED"
+        const val FORBIDDEN = "FORBIDDEN"
+        const val NOT_FOUND = "NOT_FOUND"
+        const val VALIDATION_ERROR = "VALIDATION_ERROR"
+        const val RATE_LIMIT = "RATE_LIMIT"
+        const val PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
+    }
+}

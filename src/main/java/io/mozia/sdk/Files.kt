@@ -36,18 +36,20 @@ class FilesApi(private val config: MoziaConfig) {
     }
 
     suspend fun downloadBytes(appId: AppId, fileId: Int): ByteArray = withContext(Dispatchers.IO) {
-        val builder = okhttp3.Request.Builder()
-            .url(config.baseUrl + appPath(appId, "/files/$fileId"))
-            .addHeader("Accept", "application/octet-stream")
-            .addHeader("X-Mozia-App-Key", config.appKey)
-        config.sessionToken?.let { builder.addHeader("X-Mozia-Session-Token", it) }
-
-        val response = httpClient.newCall(builder.get().build()).execute()
-        if (!response.isSuccessful) {
-            throw MoziaError("File download failed", response.code)
+        val request = authorizedRequest(config, appPath(appId, "/files/$fileId"), accept = "application/octet-stream")
+            .get()
+            .build()
+        execute(request).use { response ->
+            // A refusal is Core's JSON envelope like any other route's. This used to throw
+            // a bare "File download failed" and drop the envelope's code and message, so a
+            // caller could not tell NOT_FOUND from FORBIDDEN from RATE_LIMIT.
+            if (!response.isSuccessful) throw errorFrom(response)
+            try {
+                response.body?.bytes() ?: ByteArray(0)
+            } catch (e: java.io.IOException) {
+                throw MoziaError("Network request failed while downloading", 0, MoziaError.NETWORK_ERROR, cause = e)
+            }
         }
-
-        response.body?.bytes() ?: ByteArray(0)
     }
 
     @Deprecated("A bare URL is not authenticated. Use downloadBytes instead.")
