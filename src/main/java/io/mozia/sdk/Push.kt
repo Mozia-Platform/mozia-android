@@ -11,10 +11,23 @@ data class PushSendResponse(
 
 data class InstallationResponse(val data: Installation)
 
+/**
+ * Push notifications are not available to a client SDK.
+ *
+ * In Mozia Core 1.0 `push/send` and `installations` are served only behind a server key
+ * (`X-Mozia-Api-Key`) or a dashboard session, and push itself answers 501
+ * PUSH_UNAVAILABLE even then. A server key must never ship in an app, so these methods are
+ * kept for source compatibility only: they fail locally with
+ * [MoziaError.CLIENT_UNSUPPORTED] (status 0) and send no request.
+ */
 class PushApi(private val config: MoziaConfig) {
+    @Deprecated("push.send requires a server key and is not available to client SDKs in Mozia Core 1.0. Always throws MoziaError(CLIENT_UNSUPPORTED).")
+    @Suppress("UNUSED_PARAMETER")
     suspend fun send(appId: AppId, payload: PushPayload): PushSendResponse =
-        request(config, appPath(appId, "/push/send"), "POST", gson.toJson(payload))
+        throw clientUnsupported("push.send")
 
+    @Deprecated("push.register requires a server key and is not available to client SDKs in Mozia Core 1.0. Always throws MoziaError(CLIENT_UNSUPPORTED).")
+    @Suppress("UNUSED_PARAMETER")
     suspend fun register(
         appId: AppId,
         deviceToken: String,
@@ -23,15 +36,13 @@ class PushApi(private val config: MoziaConfig) {
         appVersion: String? = null,
         locale: String? = null,
         pushType: String? = null
-    ): InstallationResponse {
-        val params = mutableMapOf<String, Any>(
-            "device_token" to deviceToken,
-            "device_type" to deviceType
-        )
-        appUserId?.let { params["app_user_id"] = it }
-        appVersion?.let { params["app_version"] = it }
-        locale?.let { params["locale"] = it }
-        pushType?.let { params["push_type"] = it }
-        return request(config, appPath(appId, "/installations"), "POST", gson.toJson(params))
-    }
+    ): InstallationResponse =
+        throw clientUnsupported("push.register")
 }
+
+/** D1: the local refusal of a feature that needs a server key. No request is made. */
+internal fun clientUnsupported(feature: String): MoziaError = MoziaError(
+    "$feature requires a server key and is not available to client SDKs in Mozia Core 1.0.",
+    0,
+    MoziaError.CLIENT_UNSUPPORTED,
+)
