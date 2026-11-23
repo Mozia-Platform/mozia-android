@@ -371,26 +371,6 @@ jobs:
             php artisan migrate --force --no-interaction
             php artisan config:clear
       - run:
-          name: Start Core (serve, Reverb, realtime queue worker)
-          command: |
-            set -euo pipefail
-            mkdir -p "$RUN_DIR"
-            cd "$CORE_DIR"
-            port=${MOZIA_LIVE_URL##*:}
-            PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port="$port" --no-reload >> "$RUN_DIR/serve.log" 2>&1 &
-            echo $! > "$RUN_DIR/serve.pid"
-            nohup php artisan reverb:start --host=127.0.0.1 --port="$MOZIA_LIVE_REVERB_PORT" >> "$RUN_DIR/reverb.log" 2>&1 &
-            echo $! > "$RUN_DIR/reverb.pid"
-            nohup php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 >> "$RUN_DIR/worker.log" 2>&1 &
-            echo $! > "$RUN_DIR/worker.pid"
-            up=""
-            for _ in $(seq 1 60); do
-              if curl -fs -o /dev/null "$MOZIA_LIVE_URL/up" && php -r "exit(@fsockopen('127.0.0.1',$MOZIA_LIVE_REVERB_PORT)?0:1);"; then up=1; break; fi
-              sleep 1
-            done
-            [ -n "$up" ] || { echo "Core or Reverb did not come up"; tail -20 "$RUN_DIR"/*.log; exit 1; }
-            echo "core: $(curl -fs -o /dev/null -w '%{http_code}' "$MOZIA_LIVE_URL/up") on $MOZIA_LIVE_URL, reverb listening on $MOZIA_LIVE_REVERB_PORT"
-      - run:
           name: Record the environment (SDK, Core, PostgreSQL)
           command: |
             set -euo pipefail
@@ -411,30 +391,56 @@ jobs:
               echo "os:         $(uname -srm)"
             } | tee test-results/live/environment.txt
             case "$pg" in "PostgreSQL 16."*) ;; *) echo "expected PostgreSQL 16"; exit 1 ;; esac
-      # The same two apps as the local run 5 (release evidence sdk-remediation-01, section
-      # 1.1): app A with notes, dropbox, board and typed; app B with notes. The output holds
-      # throwaway keys for this instance; only the ids are printed.
+      - restore_cache:
+          keys:
+            - gradle-v2-jdk17-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "build.gradle.kts" }}-{{ checksum "sample/build.gradle.kts" }}-{{ checksum "settings.gradle.kts" }}
       - run:
-          name: Provision the two apps over Core's HTTP API (ci/live/provision.mjs)
+          name: Compile the library and its tests (before Core starts)
+          command: ./gradlew :compileDebugUnitTestKotlin --stacktrace
+      # One step from Core's start to the end of the suite: CircleCI ends the processes a step
+      # leaves behind when the step finishes (pipeline 7: Core answered /up in its own step and
+      # refused connections in the next one).
+      # Provisioning: the same two apps as the local run 5 (release evidence sdk-remediation-01,
+      # section 1.1): app A with notes, dropbox, board and typed; app B with notes. The output
+      # holds throwaway keys for this instance; only the ids are printed.
+      # REVERB_STOP / _START are what t09 runs (bash -c) to really stop and restart Reverb; they
+      # use the pid file, never `kill 0` (the suite refuses that).
+      - run:
+          name: Live suite against Core (start serve, Reverb and the worker; provision two apps; 11 tests)
+          no_output_timeout: 15m
           command: |
             set -euo pipefail
+            mkdir -p "$RUN_DIR" test-results/live
+            echo "== start Core"
+            (
+              cd "$CORE_DIR"
+              port=${MOZIA_LIVE_URL##*:}
+              PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port="$port" --no-reload >> "$RUN_DIR/serve.log" 2>&1 &
+              echo $! > "$RUN_DIR/serve.pid"
+              nohup php artisan reverb:start --host=127.0.0.1 --port="$MOZIA_LIVE_REVERB_PORT" >> "$RUN_DIR/reverb.log" 2>&1 &
+              echo $! > "$RUN_DIR/reverb.pid"
+              nohup php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 >> "$RUN_DIR/worker.log" 2>&1 &
+              echo $! > "$RUN_DIR/worker.pid"
+            )
+            up=""
+            for _ in $(seq 1 60); do
+              if curl -fs -o /dev/null "$MOZIA_LIVE_URL/up" && php -r "exit(@fsockopen('127.0.0.1',$MOZIA_LIVE_REVERB_PORT)?0:1);"; then up=1; break; fi
+              sleep 1
+            done
+            [ -n "$up" ] || { echo "Core or Reverb did not come up"; tail -20 "$RUN_DIR"/*.log; exit 1; }
+            echo "core: $(curl -fs -o /dev/null -w '%{http_code}' "$MOZIA_LIVE_URL/up") on $MOZIA_LIVE_URL, reverb listening on $MOZIA_LIVE_REVERB_PORT"
+
+            echo "== provision the two apps (ci/live/provision.mjs)"
             node ci/live/provision.mjs "$MOZIA_LIVE_URL" '{"notes":{"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true}},"dropbox":{"app_user_permissions":{"create":true,"update":true}},"board":{"app_user_permissions":{"create":true,"read":true},"public_key_permissions":{"read":true}},"typed":{"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true},"schema":{"fields":[{"name":"n","type":"number"}]}}}' > "$MOZIA_LIVE_PROVISION"
             node ci/live/provision.mjs "$MOZIA_LIVE_URL" '{"notes":{"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true}}}' > "$MOZIA_LIVE_PROVISION_OTHER"
             chmod 600 "$MOZIA_LIVE_PROVISION" "$MOZIA_LIVE_PROVISION_OTHER"
             for f in "$MOZIA_LIVE_PROVISION" "$MOZIA_LIVE_PROVISION_OTHER"; do
-              node -e 'const o = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(`app ${o.appId}: ${JSON.stringify(o.collections)}`)' "$f" \
-                | tee -a test-results/live/provisioned-ids.txt
+              node -e 'const o = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(`app ${o.appId}: ${JSON.stringify(o.collections)}`)' "$f" > "$RUN_DIR/ids.txt"
+              cat "$RUN_DIR/ids.txt" >> test-results/live/provisioned-ids.txt
+              cat "$RUN_DIR/ids.txt"
             done
-      - restore_cache:
-          keys:
-            - gradle-v2-jdk17-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "build.gradle.kts" }}-{{ checksum "sample/build.gradle.kts" }}-{{ checksum "settings.gradle.kts" }}
-      # REVERB_STOP / _START are what t09 runs (bash -c) to really stop and restart Reverb;
-      # they use the pid file, never `kill 0` (the suite refuses that).
-      - run:
-          name: Live suite (11 tests, against Core)
-          no_output_timeout: 15m
-          command: |
-            set -euo pipefail
+
+            echo "== live suite"
             export MOZIA_LIVE_REVERB_STOP='kill "$(cat /tmp/core-run/reverb.pid)" 2>/dev/null; sleep 1'
             export MOZIA_LIVE_REVERB_START="cd $CORE_DIR && (nohup php artisan reverb:start --host=127.0.0.1 --port=$MOZIA_LIVE_REVERB_PORT >> $RUN_DIR/reverb.log 2>&1 & echo \$! > $RUN_DIR/reverb.pid); sleep 3"
             ./gradlew :testDebugUnitTest -Pmozia.live=true --stacktrace
