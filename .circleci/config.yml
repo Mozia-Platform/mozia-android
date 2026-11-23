@@ -198,12 +198,15 @@ jobs:
       - run:
           name: Install the API 24 system image and create the AVD
           command: |
-            # No pipefail here on purpose: `yes` always dies of SIGPIPE once sdkmanager
-            # stops reading, and only sdkmanager's own status matters.
+            # pipefail off for the licence answers: `yes` always dies of SIGPIPE (141) once
+            # sdkmanager stops reading, and CircleCI's default shell is `bash -eo pipefail`,
+            # so `set -eu` alone left it on (pipeline 4). Only sdkmanager's status counts.
             set -eu
+            set +o pipefail
             yes | sdkmanager --install "$SYSTEM_IMAGE" > /tmp/sdkmanager.log
+            set -o pipefail
             tail -3 /tmp/sdkmanager.log
-            echo no | avdmanager create avd --force -n api24 -k "$SYSTEM_IMAGE"
+            avdmanager create avd --force -n api24 -k "$SYSTEM_IMAGE" \<<< no
             emulator -version > /tmp/emulator-version.txt 2>&1 || true
             sed -n 1p /tmp/emulator-version.txt
             emulator -accel-check
