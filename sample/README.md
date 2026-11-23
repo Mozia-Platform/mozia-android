@@ -25,3 +25,24 @@ adb logcat -s MOZIA_SAMPLE
 
 Cleartext HTTP is allowed only to 10.0.2.2, 127.0.0.1 and localhost
 (`res/xml/network_security_config.xml`).
+
+## Without a Core: the mock and the API 24 run in CI
+
+`mock_core.py` (Python 3, standard library only) stands in for Core and its Reverb server
+on the host: the routes this pass uses, with Core's response shapes and ids above 2^31. It
+is strict about what the app sends (app key, JSON first in `Accept`, session on writes, the
+`where` clause decoded the way PHP decodes a query string, a multipart `file` part,
+`X-Connection-Id` equal to the socket's `socket_id`, the channel signature from
+`/broadcasting/auth`) and answers anything else with 400 `MOCK_CONTRACT_VIOLATION`.
+`emulator-smoke.sh` runs the pass against it on a booted emulator:
+
+```bash
+./gradlew :sample:assembleRelease
+EXPECT_API=24 sample/emulator-smoke.sh sample/build/outputs/apk/release/sample-release.apk build/emulator-smoke
+```
+
+It passes on `RESULT pass=13 fail=0` with no contract violation and every realtime step seen
+by the mock (socket, registration, channel auth, join, event, unsubscribe, close 1000).
+CircleCI's `emulator-api24` job runs it on an API 24 emulator with the APK that
+`android-checks` built. The mock proves request building, decoding under R8 and the
+realtime protocol on an old runtime; it does not replace the live run against Core.
