@@ -40,11 +40,18 @@ jobs:
             set -euo pipefail
             sudo update-java-alternatives -s java-1.17.0-openjdk-amd64
             echo 'export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64' >> "$BASH_ENV"
+      # Output is captured before it is tested: with pipefail, `java -version | tee | head -1`
+      # failed on a JDK 17 because head exits after one line and tee dies of SIGPIPE.
       - run:
           name: Java is 17
           command: |
             set -euo pipefail
-            java -version 2>&1 | tee /dev/stderr | head -1 | grep -q '"17\.' || { echo "expected JDK 17"; exit 1; }
+            version=$(java -version 2>&1)
+            printf '%s\n' "$version"
+            case "${version%%$'\n'*}" in
+              *'"17.'*) ;;
+              *) echo "expected JDK 17"; exit 1 ;;
+            esac
       # The jar is the official wrapper of Gradle 9.0.0/9.1.0 (verified against
       # services.gradle.org on 2026-11-14); any change to it fails here until re-verified.
       - run:
@@ -67,7 +74,7 @@ jobs:
               echo "branch:     ${CIRCLE_BRANCH:-}"
               echo "job:        ${CIRCLE_JOB:-} #${CIRCLE_BUILD_NUM:-}"
               echo "os:         $(uname -srm)"
-              echo "java:       $(java -version 2>&1 | head -1)"
+              echo "java:       $(java -version 2>&1 | sed -n 1p)"
               echo "gradle:     $(sed -n 's/^distributionUrl=.*gradle-\(.*\)-bin.zip/\1/p' gradle/wrapper/gradle-wrapper.properties)"
               echo "android:    ${ANDROID_HOME:-unset}"
             } | tee test-results/environment.txt
@@ -122,8 +129,11 @@ jobs:
             done
             mkdir -p /tmp/aar && unzip -o -q "$dir/$artifact-$version.aar" -d /tmp/aar
             grep -q 'com.google.gson.reflect.TypeToken' /tmp/aar/proguard.txt || { echo "consumer R8 rules missing from the AAR"; exit 1; }
-            unzip -l /tmp/aar/classes.jar | grep -q 'META-INF/mozia-android/LICENSE' || { echo "LICENSE missing"; exit 1; }
-            unzip -l /tmp/aar/classes.jar | grep -q 'META-INF/mozia-android/NOTICE' || { echo "NOTICE missing"; exit 1; }
+            # The listing goes to a file first: `unzip -l | grep -q` under pipefail fails
+            # whenever grep exits before unzip has written everything (SIGPIPE).
+            unzip -l /tmp/aar/classes.jar > /tmp/aar/classes-listing.txt
+            grep -q 'META-INF/mozia-android/LICENSE' /tmp/aar/classes-listing.txt || { echo "LICENSE missing"; exit 1; }
+            grep -q 'META-INF/mozia-android/NOTICE' /tmp/aar/classes-listing.txt || { echo "NOTICE missing"; exit 1; }
             find build/repo -type f | sort | tee test-results/published-files.txt
       - run:
           name: No server key and no public-key write grant in the client
