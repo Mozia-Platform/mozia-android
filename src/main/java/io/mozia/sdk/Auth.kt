@@ -14,16 +14,16 @@ data class AuthResponse(
         val installation: InstallationInfo? = null
     ) {
         data class AuthUser(
-            val id: Int,
+            val id: Long,
             val name: String? = null,
             val email: String? = null
         )
         data class SessionInfo(
-            val id: Int,
+            val id: Long,
             @SerializedName("expires_at") val expiresAt: String? = null
         )
         data class InstallationInfo(
-            val id: Int,
+            val id: Long,
             @SerializedName("device_type") val deviceType: String? = null
         )
     }

@@ -14,3 +14,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "mozia-android"
+
+// Minified consumer app for the R8 / live device check. Not published.
+include(":sample")

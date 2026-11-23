@@ -73,9 +73,9 @@ class PaginatedDecodingTest {
 
         // And the typed access a caller actually writes, which is where the
         // ClassCastException used to land.
-        assertEquals(1, result.data[0].id)
+        assertEquals(1L, result.data[0].id)
         assertEquals("alpha", result.data[0].data["title"])
-        assertEquals(2, result.data[1].id)
+        assertEquals(2L, result.data[1].id)
     }
 
     @Test

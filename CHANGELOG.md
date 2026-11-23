@@ -1,26 +1,65 @@
 # Changelog
 
 All notable changes to the Mozia Android SDK are documented here. Pre-1.0, a breaking change bumps
-the **minor** version. Recommended version for this work: **0.2.0**, unreleased and unpublished.
+the **minor** version.
 
-## [0.2.0] — unreleased
+## [0.2.0] — unreleased, unpublished
+
+Targets Mozia Core 1.0.0. Nothing has been published under any coordinate; the provisional
+coordinates are `io.mozia:mozia-android:0.2.0` (the Maven group is an open owner decision).
 
 ### Breaking
 
-- **Signup now sends the payload the server actually validates.** `SignupParams` changes from
+- **Signup sends the payload the server validates.** `SignupParams` changes from
   `(email?, username?, password, data?)` to `(name, email, password, passwordConfirmation,
-  deviceInfo?)`. The old shape was rejected with 422 on every call. `LoginParams` becomes
+  deviceInfo?)`; the old shape was rejected with 422 on every call. `LoginParams` becomes
   `(email, password, deviceInfo?)`.
-- **The live-query record type no longer exposes `acl`.** A subscriber was being told which other
-  app users could read and write a record, and which fields were hidden from whom.
-- `MoziaFile.path` is no longer populated: the server does not return storage paths.
+- **Ids are `Long`.** Core ids are `bigint`; an `Int` id failed to decode past 2^31. Every id
+  property (`MoziaRecord`, `File`, auth user/session/installation) and id parameter
+  (`collectionId`, `recordId`, `fileId`) is `Long`, and `File.size` too.
+- **Untyped JSON numbers keep their type.** Record `data` (and `acl`) decode integral numbers as
+  `Long` and others as `Double`; before, every number was a `Double` (`1` read back as `1.0`, and a
+  bigint past 2^53 was rounded). Record `data` is `Map<String, Any?>`.
+- **Push, Cloud Functions and installations are refused locally.** `push.send`, `push.register`
+  and `functions.invoke` are deprecated and throw `MoziaError` `CLIENT_UNSUPPORTED` (status 0)
+  without a request: in Core 1.0 they need a server key, which must never ship in an app. Before,
+  each call was a guaranteed 401.
+- **Realtime is a WebSocket client and needs explicit settings.** `livequery.subscribe` takes a
+  `LiveQueryListener` and returns a `LiveQuerySubscription` (invoking it still unsubscribes), and
+  requires `MoziaConfig.realtime = RealtimeConfig(key, host, port, useTLS)`; without it the call
+  fails with `REALTIME_NOT_CONFIGURED`.
+- `QueryParams.where` is `Map<String, Any?>`; record writes take `Map<String, Any?>` and send
+  `null` values.
+- `File.path` is deprecated: Core never returns storage paths.
 
 ### Added
 
-- Optional `acl` on `records.create`, `records.update` and `records.patch`, defaulting to `null`
-  and annotated `@JvmOverloads` so already-compiled Java callers keep binary compatibility. Without
-  it a record created through an app-user session is owner-scoped and invisible to everyone else.
-- `files.download`, which carries the configured app key and session.
+- Realtime over Core's Reverb server (Pusher protocol 7, OkHttp WebSocket; no new dependency):
+  `socket_id` as `X-Connection-Id`, `/broadcasting/auth`, `pusher:subscribe`, decoded
+  `record.created/updated/deleted/removed` events, heartbeat every 60 s, ping/pong, reconnect with
+  exponential backoff and re-subscription, typed refusals, clean unsubscribe.
+- `MoziaRecord.acl`, `isOwner`, `createdBy`, `appId`, `included`; `File.appUserId`, `updatedAt`.
+- `MoziaError.retryAfter` (seconds, from `Retry-After`) and `cause`; device-side codes
+  `NETWORK_ERROR`, `CLIENT_UNSUPPORTED`, `INVALID_RESPONSE`, `PAYLOAD_TOO_LARGE`, realtime codes.
+- `files.upload` / `uploadBytes` take an optional `contentType`; it defaults to a guess from the
+  file name.
+- Optional `acl` on `records.create`, `records.update` and `records.patch` (`@JvmOverloads`).
+- `files.downloadBytes`, which carries the app key and session.
+- Consumer R8 rules for Gson and the SDK's models, shipped in the AAR.
+- `LICENSE` and `NOTICE` inside the AAR (`META-INF/mozia-android/`), and a Maven publication with
+  sources and javadoc jars and a full POM (to a build-local repository only).
+
+### Fixed
+
+- `"message": null` (or any null/odd-typed envelope field) in an error crashed the client with
+  `UnsupportedOperationException`; every error now becomes a `MoziaError`, HTML bodies included.
+- Query values (`cursor`, `order`, `cursorDirection`, `where`) are percent-encoded; a base64
+  cursor containing `+` reached the server with a space and was refused.
+- A refused download kept no envelope code; it now carries Core's code and message (and asks for
+  JSON first, so Core sends the envelope rather than an HTML page).
+- `files.upload(File)` read the whole file into memory; it streams it, and a file over 50 MiB is
+  refused before any byte is sent.
+- Responses are always closed, including 204 and error paths.
 
 ### Changed
 
@@ -29,5 +68,5 @@ the **minor** version. Recommended version for this work: **0.2.0**, unreleased 
 
 ### Server requirement
 
-Needs a server with the collection permission model (FIX-02B / FIX-02B.1). Reads reach only the
-collections explicitly granted to the caller; nothing is granted by default.
+Mozia Core 1.0.0 (collection permission model: reads reach only the collections explicitly
+granted to the caller; nothing is granted by default).
