@@ -2,18 +2,26 @@
 #
 # The one CI of this repository while GitHub Actions is unavailable (the organization's
 # Actions allowance is exhausted; .github/workflows/ci.yml is kept for when it returns).
-# JDK 17 (Gradle 8.4 cannot run on 21). One job, no emulator, no secrets, nothing is
-# published anywhere: the publication goes to a file repository inside build/ and is
-# inspected there.
+# JDK 17 (Gradle 8.4 cannot run on 21). No secrets, nothing is published anywhere: the
+# publication goes to a file repository inside build/ and is inspected there.
 #
-# Not in CI, by design: the live suite (io.mozia.sdk.live, needs a running Core + Reverb,
-# `-Pmozia.live=true`) and the emulator run of the minified sample app. Both are run locally
-# and recorded in the release evidence; an emulator job would need a machine executor and
-# owner approval for the credits.
+# Two jobs:
+# - android-checks: compile, lint, unit tests (incl. the 17 Core contract probes and the
+#   realtime client against a fake Reverb), the release AAR, the minified (R8) sample app,
+#   and the build-local publication.
+# - emulator-api24: the minified sample APK built by android-checks, installed on an API 24
+#   emulator (the SDK's minSdk) and run against sample/mock_core.py, a standard-library
+#   stand-in for Core and Reverb on the host, reached through `adb reverse`. No Core
+#   checkout, no credential.
 #
-# Cost controls (CircleCI Free plan, Docker medium = 10 credits/min; Gradle with Android
-# lint and R8 needs the 4 GB of medium): one automatic job on the branches in the filter;
-# no orbs, schedules or parallelism.
+# Not in CI: the live suite (io.mozia.sdk.live, `-Pmozia.live=true`) needs a running Core,
+# and private mozia-core cannot be checked out by this project (no read credential); it is
+# run locally and recorded in the release evidence.
+#
+# Cost controls (CircleCI Free plan): android-checks on Docker medium (10 credits/min; Gradle
+# with lint and R8 needs its 4 GB); emulator-api24 on the Android machine image, large (it
+# needs KVM, and the emulator wants the cores), only after android-checks passed, with no
+# Gradle run of its own. No orbs, schedules or parallelism.
 
 version: 2.1
 
@@ -111,6 +119,11 @@ jobs:
             set -euo pipefail
             ./gradlew :assembleRelease :sample:assembleRelease --stacktrace
             ls -la build/outputs/aar/ sample/build/outputs/apk/release/
+      # The exact APK the emulator job installs.
+      - persist_to_workspace:
+          root: sample/build/outputs/apk/release
+          paths:
+            - sample-release.apk
       - run:
           name: Publish to the build-local file repository and inspect it
           command: |
@@ -162,13 +175,87 @@ jobs:
           path: test-results
           destination: android-checks
 
+  emulator-api24:
+    # Verified on circleci.com/developer/machine/image/android on 2026-11-23 (latest tag).
+    machine:
+      image: android:2026.10.1
+    resource_class: large
+    environment:
+      SYSTEM_IMAGE: system-images;android-24;google_apis;x86_64
+    steps:
+      - checkout
+      - attach_workspace:
+          at: /tmp/workspace
+      - run:
+          name: SDK tools on the PATH, KVM available
+          command: |
+            set -euo pipefail
+            sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+            test -n "$sdk" || { echo "neither ANDROID_HOME nor ANDROID_SDK_ROOT is set"; exit 1; }
+            echo "export PATH=\"$sdk/cmdline-tools/latest/bin:$sdk/emulator:$sdk/platform-tools:\$PATH\"" >> "$BASH_ENV"
+            echo "android sdk: $sdk"
+            ls -l /dev/kvm
+      - run:
+          name: Install the API 24 system image and create the AVD
+          command: |
+            # No pipefail here on purpose: `yes` always dies of SIGPIPE once sdkmanager
+            # stops reading, and only sdkmanager's own status matters.
+            set -eu
+            yes | sdkmanager --install "$SYSTEM_IMAGE" > /tmp/sdkmanager.log
+            tail -3 /tmp/sdkmanager.log
+            echo no | avdmanager create avd --force -n api24 -k "$SYSTEM_IMAGE"
+            emulator -version > /tmp/emulator-version.txt 2>&1 || true
+            sed -n 1p /tmp/emulator-version.txt
+            emulator -accel-check
+      - run:
+          name: Boot the emulator
+          background: true
+          command: |
+            emulator -avd api24 -no-window -no-audio -no-boot-anim -no-snapshot \
+              -gpu swiftshader_indirect -camera-back none -camera-front none -memory 2048 \
+              > /tmp/emulator.log 2>&1
+      - run:
+          name: Wait for boot (10 minutes at most)
+          command: |
+            set -euo pipefail
+            timeout 600 adb wait-for-device
+            booted=""
+            for _ in $(seq 1 120); do
+              booted=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+              [ "$booted" = 1 ] && break
+              sleep 5
+            done
+            [ "$booted" = 1 ] || { echo "emulator did not boot"; tail -50 /tmp/emulator.log; exit 1; }
+            timeout 300 bash -c 'until adb shell pm path android > /dev/null 2>&1; do sleep 2; done'
+            adb shell input keyevent 82 || true
+            echo "booted: API $(adb shell getprop ro.build.version.sdk | tr -d '\r'), $(adb shell getprop ro.build.fingerprint | tr -d '\r')"
+      - run:
+          name: Minified sample on API 24 against the mock Core
+          command: |
+            set -euo pipefail
+            EXPECT_API=24 sample/emulator-smoke.sh /tmp/workspace/sample-release.apk test-results/emulator-api24
+      - run:
+          name: Collect the emulator log
+          when: always
+          command: |
+            mkdir -p test-results/emulator-api24
+            cp /tmp/emulator.log /tmp/sdkmanager.log /tmp/emulator-version.txt test-results/emulator-api24/ 2>/dev/null || true
+            adb emu kill > /dev/null 2>&1 || true
+      - store_artifacts:
+          path: test-results
+          destination: emulator-api24
+
 workflows:
   checks:
     jobs:
       - android-checks:
-          filters:
+          filters: &branches
             branches:
               only:
                 - main
                 - develop
                 - /^(phase-0|fix|feat|chore|ci|security|brand|docs|remediation)\/.+/
+      - emulator-api24:
+          requires:
+            - android-checks
+          filters: *branches
