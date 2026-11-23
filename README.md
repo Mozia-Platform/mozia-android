@@ -182,6 +182,9 @@ Grant access with `mozia collections permissions --app <id> --collection <id> --
 
 The live suite (`src/test/java/io/mozia/sdk/live`) runs against a disposable Core with
 `./gradlew :testDebugUnitTest -Pmozia.live=true`; its header lists the environment it needs.
+CircleCI runs it only in the manual `live` workflow (a pipeline with `run_live=true`, then an
+approval), against a Core 1.0.0 started inside the job; `ci/live/provision.mjs` creates the two
+apps it needs.
 
 ## License
 

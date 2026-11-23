@@ -14,16 +14,34 @@
 #   stand-in for Core and Reverb on the host, reached through `adb reverse`. No Core
 #   checkout, no credential.
 #
-# Not in CI: the live suite (io.mozia.sdk.live, `-Pmozia.live=true`) needs a running Core,
-# and private mozia-core cannot be checked out by this project (no read credential); it is
-# run locally and recorded in the release evidence.
+# One MANUAL job (workflow `live`, never on a push):
+# - live-core: the live suite (io.mozia.sdk.live, `:testDebugUnitTest -Pmozia.live=true`, 11
+#   tests incl. two-user realtime and a Reverb stop/start) against a disposable Mozia Core
+#   1.0.0 started inside the job: PostgreSQL 16 (service container), `php artisan serve`,
+#   Reverb and a database queue worker. Two apps are provisioned over Core's own HTTP API by
+#   ci/live/provision.mjs, exactly as the local run. Trigger a pipeline with run_live=true,
+#   then approve `approve-live-core`. It reads MOZIA_CORE_DEPLOY_KEY_B64 (a read-only deploy
+#   key for Mozia-Platform/mozia-core) from the restricted context `mozia-core-read`; the key
+#   is never printed and is deleted right after the clone.
 #
 # Cost controls (CircleCI Free plan): android-checks on Docker medium (10 credits/min; Gradle
 # with lint and R8 needs its 4 GB); emulator-api24 on the Android machine image, large (it
 # needs KVM, and the emulator wants the cores), only after android-checks passed, with no
-# Gradle run of its own. No orbs, schedules or parallelism.
+# Gradle run of its own; live-core on Docker medium, only on a manual pipeline plus an
+# approval. No orbs, schedules or parallelism.
 
 version: 2.1
+
+parameters:
+  run_live:
+    type: boolean
+    default: false
+    description: Run the live suite against a disposable Mozia Core (manual pipeline + approval); the push checks do not run.
+  core_sha:
+    type: string
+    # Mozia-Platform/mozia-core main at Core 1.0.0.
+    default: 3fd73f4da3985c2c58a77a368c12f2d37638c1ef
+    description: Exact mozia-core commit the live suite runs against.
 
 # Pinned exactly. Verified on Docker Hub (active, amd64) on 2026-11-14. It ships JDK 8, 17,
 # 21 and 25 with 21 as the default; the job selects 17. It installs platforms;android-34,
@@ -35,6 +53,20 @@ executors:
     resource_class: medium
     environment:
       # Fit Gradle and the Kotlin compiler into 4 GB, and keep the daemon out of a CI job.
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx2g -Dkotlin.compiler.execution.strategy=in-process
+
+  # The same image plus PostgreSQL 16 for the live job. Core needs PHP >= 8.2; the image is
+  # Ubuntu 24.04, whose php8.3 packages the job installs.
+  android-core:
+    docker:
+      - image: cimg/android:2026.11.1
+      - image: cimg/postgres:16.15
+        environment:
+          POSTGRES_USER: mozia
+          POSTGRES_PASSWORD: ci-disposable
+          POSTGRES_DB: mozia_live
+    resource_class: medium
+    environment:
       GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx2g -Dkotlin.compiler.execution.strategy=in-process
 
 jobs:
@@ -248,8 +280,202 @@ jobs:
           path: test-results
           destination: emulator-api24
 
+  # MANUAL (workflow `live`): the live suite against a disposable Mozia Core 1.0.0 started in
+  # this job. Synthetic users and throwaway keys only; nothing leaves the job, and the
+  # provisioning output (which holds the test keys) is neither printed nor stored.
+  live-core:
+    executor: android-core
+    environment:
+      CORE_DIR: /home/circleci/mozia-core
+      CORE_SHA: << pipeline.parameters.core_sha >>
+      RUN_DIR: /tmp/core-run
+      MOZIA_LIVE_URL: http://127.0.0.1:18144
+      MOZIA_LIVE_REVERB_PORT: "18194"
+      MOZIA_LIVE_REVERB_KEY: mozia-live-android
+      MOZIA_LIVE_PROVISION: /tmp/core-run/prov-a.json
+      MOZIA_LIVE_PROVISION_OTHER: /tmp/core-run/prov-b.json
+    steps:
+      - checkout
+      - run:
+          name: Read-only checkout of mozia-core (deploy key from the mozia-core-read context)
+          command: |
+            set -euo pipefail
+            if [ -z "${MOZIA_CORE_DEPLOY_KEY_B64:-}" ]; then
+              echo "MOZIA_CORE_DEPLOY_KEY_B64 is not available: the job must run with the restricted context 'mozia-core-read'. Nothing was run."
+              exit 1
+            fi
+            install -d -m 700 ~/.ssh
+            trap 'rm -f ~/.ssh/mozia_core_ro' EXIT
+            printf '%s' "$MOZIA_CORE_DEPLOY_KEY_B64" | base64 -d > ~/.ssh/mozia_core_ro
+            chmod 600 ~/.ssh/mozia_core_ro
+            # GitHub's published ed25519 host key (docs.github.com "GitHub's SSH key fingerprints")
+            echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
+            GIT_SSH_COMMAND='ssh -i ~/.ssh/mozia_core_ro -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes' \
+              git clone --quiet --no-tags git@github.com:Mozia-Platform/mozia-core.git "$CORE_DIR"
+            git -C "$CORE_DIR" checkout --quiet "$CORE_SHA"
+            rm -f ~/.ssh/mozia_core_ro
+            test "$(git -C "$CORE_DIR" rev-parse HEAD)" = "$CORE_SHA"
+            echo "mozia-core at $(git -C "$CORE_DIR" rev-parse HEAD)"
+      - run:
+          name: Image setup:JDK 17, PHP 8.3 (Ubuntu packages), Composer 2.11.2 and Node.js 22.23.4 (checksum-verified)
+          command: |
+            set -euo pipefail
+            sudo update-java-alternatives -s java-1.17.0-openjdk-amd64
+            echo 'export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64' >> "$BASH_ENV"
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+              php8.3-cli php8.3-pgsql php8.3-mbstring php8.3-xml php8.3-curl php8.3-zip php8.3-intl php8.3-bcmath unzip > /tmp/apt.log
+            curl -fsSLo /tmp/composer.phar https://getcomposer.org/download/2.11.2/composer.phar
+            echo "dd158c0afd41d15fac89e1b4e47b5d42911fe316c3687cd5edac98319b25d028  /tmp/composer.phar" | sha256sum -c -
+            sudo install -m 755 /tmp/composer.phar /usr/local/bin/composer
+            NODE=node-v22.23.4-linux-x64
+            curl -fsSLo /tmp/node.tar.gz "https://nodejs.org/dist/v22.23.4/${NODE}.tar.gz"
+            echo "b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406  /tmp/node.tar.gz" | sha256sum -c -
+            sudo tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1
+            java_version=$(java -version 2>&1)
+            case "${java_version%%$'\n'*}" in *'"17.'*) ;; *) echo "expected JDK 17"; exit 1 ;; esac
+            php_version=$(php -v)
+            printf '%s\n' "${php_version%%$'\n'*}"
+            php -m > /tmp/php-modules.txt
+            grep -qx pdo_pgsql /tmp/php-modules.txt || { echo "pdo_pgsql missing"; exit 1; }
+            composer --version
+            node --version
+      - run:
+          name: Core dependencies (composer install from composer.lock)
+          command: cd "$CORE_DIR" && composer install --no-interaction --prefer-dist --no-progress
+      - run:
+          name: Core environment (throwaway values for this job only) and migrations on PostgreSQL 16
+          command: |
+            set -euo pipefail
+            cd "$CORE_DIR"
+            cp .env.example .env
+            php artisan key:generate --no-interaction
+            {
+              echo "APP_ENV=local"; echo "APP_DEBUG=false"; echo "APP_URL=${MOZIA_LIVE_URL}"
+              echo "DB_CONNECTION=pgsql"; echo "DB_HOST=127.0.0.1"; echo "DB_PORT=5432"
+              echo "DB_DATABASE=mozia_live"; echo "DB_USERNAME=mozia"; echo "DB_PASSWORD=ci-disposable"
+              echo "CACHE_STORE=file"; echo "SESSION_DRIVER=file"; echo "QUEUE_CONNECTION=database"
+              echo "MOZIA_REGISTRATION_ENABLED=true"; echo "MOZIA_REGISTRATION_PER_MINUTE=100"
+              echo "REVERB_APP_ID=mozlive"; echo "REVERB_APP_KEY=${MOZIA_LIVE_REVERB_KEY}"
+              echo "REVERB_APP_SECRET=$(php -r 'echo bin2hex(random_bytes(24));')"
+              echo "REVERB_HOST=127.0.0.1"; echo "REVERB_PORT=${MOZIA_LIVE_REVERB_PORT}"; echo "REVERB_SCHEME=http"
+              echo "REVERB_SERVER_HOST=127.0.0.1"; echo "REVERB_SERVER_PORT=${MOZIA_LIVE_REVERB_PORT}"; echo "REVERB_SCALING_ENABLED=false"
+              echo "BROADCAST_CONNECTION=reverb"
+            } >> .env
+            ready=""
+            for _ in $(seq 1 60); do
+              if php -r 'exit(@fsockopen("127.0.0.1",5432)?0:1);'; then ready=1; break; fi
+              sleep 1
+            done
+            [ -n "$ready" ] || { echo "PostgreSQL did not come up"; exit 1; }
+            php artisan migrate --force --no-interaction
+            php artisan config:clear
+      - run:
+          name: Start Core (serve, Reverb, realtime queue worker)
+          command: |
+            set -euo pipefail
+            mkdir -p "$RUN_DIR"
+            cd "$CORE_DIR"
+            port=${MOZIA_LIVE_URL##*:}
+            PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port="$port" --no-reload >> "$RUN_DIR/serve.log" 2>&1 &
+            echo $! > "$RUN_DIR/serve.pid"
+            nohup php artisan reverb:start --host=127.0.0.1 --port="$MOZIA_LIVE_REVERB_PORT" >> "$RUN_DIR/reverb.log" 2>&1 &
+            echo $! > "$RUN_DIR/reverb.pid"
+            nohup php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 >> "$RUN_DIR/worker.log" 2>&1 &
+            echo $! > "$RUN_DIR/worker.pid"
+            up=""
+            for _ in $(seq 1 60); do
+              if curl -fs -o /dev/null "$MOZIA_LIVE_URL/up" && php -r "exit(@fsockopen('127.0.0.1',$MOZIA_LIVE_REVERB_PORT)?0:1);"; then up=1; break; fi
+              sleep 1
+            done
+            [ -n "$up" ] || { echo "Core or Reverb did not come up"; tail -20 "$RUN_DIR"/*.log; exit 1; }
+            echo "core: $(curl -fs -o /dev/null -w '%{http_code}' "$MOZIA_LIVE_URL/up") on $MOZIA_LIVE_URL, reverb listening on $MOZIA_LIVE_REVERB_PORT"
+      - run:
+          name: Record the environment (SDK, Core, PostgreSQL)
+          command: |
+            set -euo pipefail
+            mkdir -p test-results/live
+            pg=$(php -r '$p = new PDO("pgsql:host=127.0.0.1;port=5432;dbname=mozia_live", "mozia", "ci-disposable"); echo $p->query("select version()")->fetchColumn();')
+            php_version=$(php -v)
+            java_version=$(java -version 2>&1)
+            {
+              echo "repository: ${CIRCLE_PROJECT_USERNAME:-}/${CIRCLE_PROJECT_REPONAME:-}"
+              echo "sdk commit: ${CIRCLE_SHA1:-}"
+              echo "branch:     ${CIRCLE_BRANCH:-}"
+              echo "job:        ${CIRCLE_JOB:-} #${CIRCLE_BUILD_NUM:-}"
+              echo "core:       $(git -C "$CORE_DIR" rev-parse HEAD)"
+              echo "postgresql: $pg"
+              echo "php:        ${php_version%%$'\n'*}"
+              echo "java:       ${java_version%%$'\n'*}"
+              echo "node:       $(node --version)"
+              echo "os:         $(uname -srm)"
+            } | tee test-results/live/environment.txt
+            case "$pg" in "PostgreSQL 16."*) ;; *) echo "expected PostgreSQL 16"; exit 1 ;; esac
+      # The same two apps as the local run 5 (release evidence sdk-remediation-01, section
+      # 1.1): app A with notes, dropbox, board and typed; app B with notes. The output holds
+      # throwaway keys for this instance; only the ids are printed.
+      - run:
+          name: Provision the two apps over Core's HTTP API (ci/live/provision.mjs)
+          command: |
+            set -euo pipefail
+            node ci/live/provision.mjs "$MOZIA_LIVE_URL" '{"notes":{"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true}},"dropbox":{"app_user_permissions":{"create":true,"update":true}},"board":{"app_user_permissions":{"create":true,"read":true},"public_key_permissions":{"read":true}},"typed":{"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true},"schema":{"fields":[{"name":"n","type":"number"}]}}}' > "$MOZIA_LIVE_PROVISION"
+            node ci/live/provision.mjs "$MOZIA_LIVE_URL" '{"notes":{"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true}}}' > "$MOZIA_LIVE_PROVISION_OTHER"
+            chmod 600 "$MOZIA_LIVE_PROVISION" "$MOZIA_LIVE_PROVISION_OTHER"
+            for f in "$MOZIA_LIVE_PROVISION" "$MOZIA_LIVE_PROVISION_OTHER"; do
+              node -e 'const o = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(`app ${o.appId}: ${JSON.stringify(o.collections)}`)' "$f" \
+                | tee -a test-results/live/provisioned-ids.txt
+            done
+      - restore_cache:
+          keys:
+            - gradle-v2-jdk17-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "build.gradle.kts" }}-{{ checksum "sample/build.gradle.kts" }}-{{ checksum "settings.gradle.kts" }}
+      # REVERB_STOP / _START are what t09 runs (bash -c) to really stop and restart Reverb;
+      # they use the pid file, never `kill 0` (the suite refuses that).
+      - run:
+          name: Live suite (11 tests, against Core)
+          no_output_timeout: 15m
+          command: |
+            set -euo pipefail
+            export MOZIA_LIVE_REVERB_STOP='kill "$(cat /tmp/core-run/reverb.pid)" 2>/dev/null; sleep 1'
+            export MOZIA_LIVE_REVERB_START="cd $CORE_DIR && (nohup php artisan reverb:start --host=127.0.0.1 --port=$MOZIA_LIVE_REVERB_PORT >> $RUN_DIR/reverb.log 2>&1 & echo \$! > $RUN_DIR/reverb.pid); sleep 3"
+            ./gradlew :testDebugUnitTest -Pmozia.live=true --stacktrace
+      - run:
+          name: Live suite summary (exactly 11 tests, none failed or skipped)
+          when: always
+          command: |
+            set -euo pipefail
+            python3 - \<<'PY' | tee test-results/live/summary.txt
+            import glob, sys, xml.etree.ElementTree as E
+            t = f = e = s = 0
+            classes = set()
+            for p in glob.glob('build/test-results/testDebugUnitTest/*.xml'):
+                r = E.parse(p).getroot()
+                classes.add(r.get('name'))
+                t += int(r.get('tests')); f += int(r.get('failures')); e += int(r.get('errors')); s += int(r.get('skipped'))
+                for c in r.iter('testcase'):
+                    print(f"  {c.get('name')} {c.get('time')} s")
+            print(f"classes={sorted(classes)} tests={t} failures={f} errors={e} skipped={s}")
+            sys.exit(0 if classes == {'io.mozia.sdk.live.LiveCoreTest'} and t == 11 and f == e == s == 0 else 1)
+            PY
+      - run:
+          name: Server logs
+          when: always
+          command: |
+            mkdir -p test-results/live/logs
+            cp "$RUN_DIR"/serve.log "$RUN_DIR"/reverb.log "$RUN_DIR"/worker.log test-results/live/logs/ 2>/dev/null || true
+            tail -n 300 "$CORE_DIR/storage/logs/laravel.log" 2>/dev/null \
+              | sed -E 's/(APP_KEY|_SECRET|_TOKEN|PASSWORD|_KEY)([=:"'"'"' ]+)[^[:space:]"'"'"',}]+/\1\2***/g' > test-results/live/logs/laravel-tail.txt || true
+            for p in serve reverb worker; do kill "$(cat "$RUN_DIR/$p.pid" 2>/dev/null)" 2>/dev/null || true; done
+      - store_test_results:
+          path: build/test-results
+      - store_artifacts:
+          path: test-results/live
+          destination: live-core
+
 workflows:
+  # On every push to the filtered branches; not on a manual live pipeline.
   checks:
+    when:
+      not: << pipeline.parameters.run_live >>
     jobs:
       - android-checks:
           filters: &branches
@@ -262,3 +488,14 @@ workflows:
           requires:
             - android-checks
           filters: *branches
+
+  # Manual only: trigger a pipeline on the branch with run_live=true, then approve the hold.
+  live:
+    when: << pipeline.parameters.run_live >>
+    jobs:
+      - approve-live-core:
+          type: approval
+      - live-core:
+          context: mozia-core-read
+          requires:
+            - approve-live-core
