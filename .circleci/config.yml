@@ -39,8 +39,8 @@ parameters:
     description: Run the live suite against a disposable Mozia Core (manual pipeline + approval); the push checks do not run.
   core_sha:
     type: string
-    # Mozia-Platform/mozia-core main at Core 1.0.0.
-    default: 3fd73f4da3985c2c58a77a368c12f2d37638c1ef
+    # Mozia Core v1.1.0 (tag object ae5069a -> d0b4a8c), the release 1.0.0 is qualified on.
+    default: d0b4a8c5ed8b2c05782d2fd775a4f3301c1eaf46
     description: Exact mozia-core commit the live suite runs against.
 
 # Pinned exactly. Verified on Docker Hub (active, amd64) on 2026-11-14. It ships JDK 8, 17,
@@ -280,7 +280,7 @@ jobs:
           path: test-results
           destination: emulator-api24
 
-  # MANUAL (workflow `live`): the live suite against a disposable Mozia Core 1.0.0 started in
+  # MANUAL (workflow `live`): the live suite against a disposable Mozia Core (v1.1.0) started in
   # this job. Synthetic users and throwaway keys only; nothing leaves the job, and the
   # provisioning output (which holds the test keys) is neither printed nor stored.
   live-core:

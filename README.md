@@ -13,25 +13,21 @@
 
 ---
 
-> **Availability.** **Not published.** There is no artifact on Maven Central, Google Maven or
-> JitPack, under any coordinate. Version 0.2.0 is built and tested from source against Mozia
-> Core 1.0.0. The coordinates below are **provisional**: the Maven group is an open decision.
-
-Mozia Kotlin SDK for Android — a thin client for the Mozia Core 1.0 API: app-user auth, records,
-files and realtime record subscriptions.
+Mozia Kotlin SDK for Android — a thin client for the Mozia Core API (Core 1.0.0 and later; 1.0.0
+is qualified against Core 1.1.0): app-user auth, records, files and realtime record
+subscriptions.
 
 ## Installation
 
-### Coordinates (provisional, not yet resolvable)
+### Maven Central
 
 ```kotlin
 dependencies {
-    implementation("io.mozia:mozia-android:0.2.0") // provisional; not published
+    implementation("io.github.mozia-platform:mozia-android:1.0.0")
 }
 ```
 
-`group`, `artifactId` and `version` are set in `gradle.properties` (`mozia.publish.*`). The
-`io.mozia` group needs a verified Maven Central namespace and may change before a release.
+`group`, `artifactId` and `version` are set in `gradle.properties` (`mozia.publish.*`).
 
 ### From source
 
@@ -39,7 +35,7 @@ Build the AAR, sources and javadoc into a file repository inside this checkout (
 
 ```bash
 ./gradlew publishReleasePublicationToBuildLocalRepository
-# -> build/repo/io/mozia/mozia-android/0.2.0/
+# -> build/repo/io/github/mozia-platform/mozia-android/1.0.0/
 ```
 
 and point a consuming project at it:
@@ -138,7 +134,7 @@ WebSocket. Callbacks run on a background thread.
 ## Push, Cloud Functions, installations: not available
 
 `push.send`, `push.register` and `functions.invoke` are deprecated and **always** throw
-`MoziaError` `CLIENT_UNSUPPORTED` without sending a request. In Mozia Core 1.0 these routes
+`MoziaError` `CLIENT_UNSUPPORTED` without sending a request. In Mozia Core 1.0 and 1.1 these routes
 require a server key or a dashboard session — and push answers 501, cloud code 503 even then —
 and a server key must never ship in an app. Call them from your own backend.
 
@@ -171,7 +167,7 @@ Grant access with `mozia collections permissions --app <id> --collection <id> --
 
 - Android minSdk 24 (compileSdk 34)
 - Kotlin 1.9+, Kotlin Coroutines
-- Mozia Core 1.0.0
+- Mozia Core 1.0.0 or later (qualified against 1.1.0)
 
 ## Development
 
@@ -183,8 +179,18 @@ Grant access with `mozia collections permissions --app <id> --collection <id> --
 The live suite (`src/test/java/io/mozia/sdk/live`) runs against a disposable Core with
 `./gradlew :testDebugUnitTest -Pmozia.live=true`; its header lists the environment it needs.
 CircleCI runs it only in the manual `live` workflow (a pipeline with `run_live=true`, then an
-approval), against a Core 1.0.0 started inside the job; `ci/live/provision.mjs` creates the two
+approval), against a Core v1.1.0 started inside the job; `ci/live/provision.mjs` creates the two
 apps it needs.
+
+## Releasing (maintainers)
+
+Maven Central releases are uploaded by hand in the Central Portal. `./gradlew centralBundle`
+builds the upload zip (`build/central/`). It signs through the local gpg agent with
+`-Psigning.gnupg.keyName=<key id>` (unlock the key in a terminal first; the private key and its
+passphrase never pass through Gradle), or with `ORG_GRADLE_PROJECT_signingKey` /
+`signingPassword` for automation. It refuses to run without a signing key and without
+`-Pmozia.publish.confirmNamespace=<group>` matching the verified namespace. Nothing in this
+build uploads anything or reads a Central credential.
 
 ## License
 

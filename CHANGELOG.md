@@ -1,12 +1,27 @@
 # Changelog
 
-All notable changes to the Mozia Android SDK are documented here. Pre-1.0, a breaking change bumps
-the **minor** version.
+All notable changes to the Mozia Android SDK are documented here. The library follows semantic
+versioning: from 1.0.0, a breaking change bumps the **major** version.
 
-## [0.2.0] — unreleased, unpublished
+## [1.0.0]
 
-Targets Mozia Core 1.0.0. Nothing has been published under any coordinate; the provisional
-coordinates are `io.mozia:mozia-android:0.2.0` (the Maven group is an open owner decision).
+**First public release** on Maven Central, as `io.github.mozia-platform:mozia-android:1.0.0`
+(namespace verified in the Central Portal). It works with Mozia
+Core 1.0.0 and later and was qualified against Mozia Core **1.1.0** (tag `v1.1.0`): unit tests,
+lint, the release AAR and a minified (R8) sample, the live suite against a disposable Core 1.1.0
+with Reverb (11/11), and the minified sample on an Android 16 (API 36) emulator against that Core
+(13/13). 0.2.0 was never published; its changes, listed below, ship in 1.0.0.
+
+### Changed since 0.2.0
+
+- Version 1.0.0; Maven group `io.github.mozia-platform` instead of the unapproved `io.mozia`.
+  The Kotlin package stays `io.mozia.sdk`.
+- `CLIENT_UNSUPPORTED` and deprecation messages no longer name a Core version (test updated
+  first).
+- `centralBundle` builds a signed Central Portal upload bundle locally, signing through the local
+  gpg agent (or in-memory keys for automation); nothing uploads.
+
+## [0.2.0] — never published (its changes ship in 1.0.0)
 
 ### Breaking
 
@@ -68,5 +83,5 @@ coordinates are `io.mozia:mozia-android:0.2.0` (the Maven group is an open owner
 
 ### Server requirement
 
-Mozia Core 1.0.0 (collection permission model: reads reach only the collections explicitly
-granted to the caller; nothing is granted by default).
+Mozia Core 1.0.0 or later, qualified against 1.1.0 (collection permission model: reads reach
+only the collections explicitly granted to the caller; nothing is granted by default).
