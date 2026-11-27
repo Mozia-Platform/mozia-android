@@ -15,8 +15,8 @@
 
 > **Availability.** **Not published yet.** Version **1.0.0** is prepared and qualified against
 > Mozia Core 1.1.0, but there is no artifact on Maven Central, Google Maven or JitPack under any
-> coordinate. The group below is **proposed**: it becomes final once its namespace is verified in
-> the Maven Central Portal.
+> coordinate yet. The coordinates below are final: the `io.github.mozia-platform` namespace is
+> verified in the Maven Central Portal.
 
 Mozia Kotlin SDK for Android — a thin client for the Mozia Core API (Core 1.0.0 and later; 1.0.0
 is qualified against Core 1.1.0): app-user auth, records, files and realtime record
@@ -24,16 +24,15 @@ subscriptions.
 
 ## Installation
 
-### Coordinates (proposed, not yet resolvable)
+### Coordinates (not yet resolvable)
 
 ```kotlin
 dependencies {
-    implementation("io.github.mozia-platform:mozia-android:1.0.0") // proposed; not published yet
+    implementation("io.github.mozia-platform:mozia-android:1.0.0") // not published yet
 }
 ```
 
-`group`, `artifactId` and `version` are set in `gradle.properties` (`mozia.publish.*`). The group
-changes only if Maven Central does not verify the `io.github.mozia-platform` namespace.
+`group`, `artifactId` and `version` are set in `gradle.properties` (`mozia.publish.*`).
 
 ### From source
 
@@ -191,8 +190,10 @@ apps it needs.
 ## Releasing (maintainers)
 
 Maven Central releases are uploaded by hand in the Central Portal. `./gradlew centralBundle`
-builds the upload zip (`build/central/`) and refuses to run without a signing key
-(`ORG_GRADLE_PROJECT_signingKey` / `signingPassword`) and without
+builds the upload zip (`build/central/`). It signs through the local gpg agent with
+`-Psigning.gnupg.keyName=<key id>` (unlock the key in a terminal first; the private key and its
+passphrase never pass through Gradle), or with `ORG_GRADLE_PROJECT_signingKey` /
+`signingPassword` for automation. It refuses to run without a signing key and without
 `-Pmozia.publish.confirmNamespace=<group>` matching the verified namespace. Nothing in this
 build uploads anything or reads a Central credential.
 

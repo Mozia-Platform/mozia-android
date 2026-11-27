@@ -152,17 +152,25 @@ afterEvaluate {
         }
     }
 
-    // Configured, but off unless a key is supplied as the `signingKey` / `signingPassword`
-    // Gradle properties (e.g. ORG_GRADLE_PROJECT_signingKey, an ASCII-armoured private key).
-    // Without one nothing is signed and the build does not fail for lack of it.
+    // Configured, but off unless a key is supplied, in one of two ways:
+    // - local release (preferred): -Psigning.gnupg.keyName=<key id> signs through the local
+    //   gpg and its agent. The private key never leaves GnuPG; unlock it first in a terminal
+    //   (the agent caches the passphrase), so nothing secret passes through Gradle.
+    // - automation: the `signingKey` / `signingPassword` Gradle properties (e.g.
+    //   ORG_GRADLE_PROJECT_signingKey, an ASCII-armoured private key).
+    // Without either nothing is signed and the build does not fail for lack of it.
     signing {
         val signingKey = providers.gradleProperty("signingKey").orNull
         val signingPassword = providers.gradleProperty("signingPassword").orNull
-        isRequired = signingKey != null
+        val gpgKeyName = providers.gradleProperty("signing.gnupg.keyName").orNull
+        isRequired = signingKey != null || gpgKeyName != null
         if (signingKey != null) {
             useInMemoryPgpKeys(signingKey, signingPassword)
-            sign(publishing.publications["release"])
+        } else if (gpgKeyName != null) {
+            if (!project.hasProperty("signing.gnupg.executable")) project.extra["signing.gnupg.executable"] = "gpg"
+            useGpgCmd()
         }
+        if (isRequired) sign(publishing.publications["release"])
     }
 }
 
@@ -170,22 +178,24 @@ afterEvaluate {
 // Builds the zip that is uploaded BY HAND in the Central Portal ("Publish Component"). Nothing
 // here talks to Maven Central: no remote repository is declared and no credential is read.
 //
-//   ORG_GRADLE_PROJECT_signingKey=… ORG_GRADLE_PROJECT_signingPassword=… \
-//     ./gradlew centralBundle -Pmozia.publish.confirmNamespace=<group, as verified in the Portal>
+//   ./gradlew centralBundle -Psigning.gnupg.keyName=<key id> \
+//     -Pmozia.publish.confirmNamespace=<group, as verified in the Portal>
+//   (or ORG_GRADLE_PROJECT_signingKey / signingPassword instead of the key name)
 //   -> build/central/<artifactId>-<version>-bundle.zip
 //
 // It refuses to run without a signing key (Central rejects unsigned files), unless the
 // confirmed namespace equals the group, and for a -SNAPSHOT version; after publishing to
 // build/repo it checks that every file carries a signature and MD5/SHA-1 checksums.
 val confirmedNamespace = providers.gradleProperty("mozia.publish.confirmNamespace").orNull
-val hasSigningKey = providers.gradleProperty("signingKey").isPresent
+val hasSigningKey = providers.gradleProperty("signingKey").isPresent ||
+    providers.gradleProperty("signing.gnupg.keyName").isPresent
 val groupPath = project.group.toString().replace('.', '/')
 val componentDir = layout.buildDirectory.dir("repo/$groupPath/$publishArtifactId/${project.version}")
 
 val checkCentralBundleInputs by tasks.registering {
     doLast {
         val problems = buildList {
-            if (!hasSigningKey) add("no signing key: set ORG_GRADLE_PROJECT_signingKey / signingPassword")
+            if (!hasSigningKey) add("no signing key: pass -Psigning.gnupg.keyName=<key id> (local gpg agent) or set ORG_GRADLE_PROJECT_signingKey / signingPassword")
             if (confirmedNamespace != project.group.toString()) {
                 add("namespace not confirmed: pass -Pmozia.publish.confirmNamespace=${project.group} once it is verified in the Central Portal")
             }

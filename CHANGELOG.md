@@ -6,7 +6,7 @@ versioning: from 1.0.0, a breaking change bumps the **major** version.
 ## [1.0.0]
 
 **First public release** on Maven Central, as `io.github.mozia-platform:mozia-android:1.0.0`
-(the group is final once its namespace is verified in the Central Portal). It works with Mozia
+(namespace verified in the Central Portal). It works with Mozia
 Core 1.0.0 and later and was qualified against Mozia Core **1.1.0** (tag `v1.1.0`): unit tests,
 lint, the release AAR and a minified (R8) sample, the live suite against a disposable Core 1.1.0
 with Reverb (11/11), and the minified sample on an Android 16 (API 36) emulator against that Core
@@ -18,7 +18,8 @@ with Reverb (11/11), and the minified sample on an Android 16 (API 36) emulator 
   The Kotlin package stays `io.mozia.sdk`.
 - `CLIENT_UNSUPPORTED` and deprecation messages no longer name a Core version (test updated
   first).
-- `centralBundle` builds a signed Central Portal upload bundle locally; nothing uploads.
+- `centralBundle` builds a signed Central Portal upload bundle locally, signing through the local
+  gpg agent (or in-memory keys for automation); nothing uploads.
 
 ## [0.2.0] — never published (its changes ship in 1.0.0)
 
