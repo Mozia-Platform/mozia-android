@@ -37,7 +37,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * LIVE: the SDK against a running Mozia Core 1.0 (PostgreSQL + Reverb) over real HTTP and
+ * LIVE: the SDK against a running Mozia Core 1.0 or 1.1 (PostgreSQL + Reverb) over real HTTP and
  * a real WebSocket. Nothing is mocked.
  *
  * Runs only with `-Pmozia.live=true` (excluded from the normal unit run, never reported as

@@ -97,7 +97,7 @@ interface LiveQueryListener {
 /**
  * Realtime record subscriptions over Mozia Core's Reverb server (Pusher protocol 7).
  *
- * Realtime is **Beta** in Mozia Core 1.0: delivery is best effort and at most once, and
+ * Realtime is **Beta** in Mozia Core 1.0 and 1.1: delivery is best effort and at most once, and
  * events published while a connection is down are not replayed.
  *
  * Error codes, all on [MoziaError]:

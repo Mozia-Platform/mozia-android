@@ -52,7 +52,7 @@ class ClientUnsupportedTest {
             } catch (e: MoziaError) {
                 assertEquals(0, e.status)
                 assertEquals(MoziaError.CLIENT_UNSUPPORTED, e.code)
-                assertEquals("$feature requires a server key and is not available to client SDKs in Mozia Core 1.0.", e.message)
+                assertEquals("$feature requires a server key and is not available to client SDKs.", e.message)
                 assertNull(e.errors)
             }
         }

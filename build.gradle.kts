@@ -9,7 +9,8 @@ plugins {
     signing
 }
 
-// Coordinates come from gradle.properties (D6: the Maven group is a deferred owner decision).
+// Coordinates come from gradle.properties. The group must be a namespace verified in the Maven
+// Central Portal; `centralBundle` refuses to package one that the publisher has not confirmed.
 group = providers.gradleProperty("mozia.publish.groupId").get()
 version = providers.gradleProperty("mozia.publish.version").get()
 val publishArtifactId = providers.gradleProperty("mozia.publish.artifactId").get()
@@ -161,6 +162,56 @@ afterEvaluate {
         if (signingKey != null) {
             useInMemoryPgpKeys(signingKey, signingPassword)
             sign(publishing.publications["release"])
+        }
+    }
+}
+
+// --- Maven Central bundle -----------------------------------------------------------------
+// Builds the zip that is uploaded BY HAND in the Central Portal ("Publish Component"). Nothing
+// here talks to Maven Central: no remote repository is declared and no credential is read.
+//
+//   ORG_GRADLE_PROJECT_signingKey=… ORG_GRADLE_PROJECT_signingPassword=… \
+//     ./gradlew centralBundle -Pmozia.publish.confirmNamespace=<group, as verified in the Portal>
+//   -> build/central/<artifactId>-<version>-bundle.zip
+//
+// It refuses to run without a signing key (Central rejects unsigned files), unless the
+// confirmed namespace equals the group, and for a -SNAPSHOT version; after publishing to
+// build/repo it checks that every file carries a signature and MD5/SHA-1 checksums.
+val confirmedNamespace = providers.gradleProperty("mozia.publish.confirmNamespace").orNull
+val hasSigningKey = providers.gradleProperty("signingKey").isPresent
+val groupPath = project.group.toString().replace('.', '/')
+val componentDir = layout.buildDirectory.dir("repo/$groupPath/$publishArtifactId/${project.version}")
+
+val checkCentralBundleInputs by tasks.registering {
+    doLast {
+        val problems = buildList {
+            if (!hasSigningKey) add("no signing key: set ORG_GRADLE_PROJECT_signingKey / signingPassword")
+            if (confirmedNamespace != project.group.toString()) {
+                add("namespace not confirmed: pass -Pmozia.publish.confirmNamespace=${project.group} once it is verified in the Central Portal")
+            }
+            if (project.version.toString().endsWith("-SNAPSHOT")) add("SNAPSHOT versions are not released to Maven Central")
+        }
+        if (problems.isNotEmpty()) throw GradleException("centralBundle refused:\n- " + problems.joinToString("\n- "))
+    }
+}
+
+val centralBundle by tasks.registering(Zip::class) {
+    dependsOn(checkCentralBundleInputs)
+    dependsOn("publishReleasePublicationToBuildLocalRepository")
+    mustRunAfter(checkCentralBundleInputs)
+    archiveFileName.set("$publishArtifactId-${project.version}-bundle.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("central"))
+    from(componentDir) {
+        into("$groupPath/$publishArtifactId/${project.version}")
+        exclude("maven-metadata*")
+    }
+    doFirst {
+        val dir = componentDir.get().asFile
+        val files = dir.listFiles().orEmpty().filter { f -> listOf(".asc", ".md5", ".sha1", ".sha256", ".sha512").none { f.name.endsWith(it) } }
+        val missing = files.flatMap { f -> listOf(".asc", ".md5", ".sha1").map { "${f.name}$it" } }.filterNot { File(dir, it).isFile }
+        val required = listOf(".aar", ".pom", "-sources.jar", "-javadoc.jar").map { "$publishArtifactId-${project.version}$it" }.filterNot { File(dir, it).isFile }
+        if (missing.isNotEmpty() || required.isNotEmpty()) {
+            throw GradleException("centralBundle refused: missing ${required + missing} in $dir")
         }
     }
 }
