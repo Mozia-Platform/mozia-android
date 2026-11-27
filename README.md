@@ -13,22 +13,17 @@
 
 ---
 
-> **Availability.** **Not published yet.** Version **1.0.0** is prepared and qualified against
-> Mozia Core 1.1.0, but there is no artifact on Maven Central, Google Maven or JitPack under any
-> coordinate yet. The coordinates below are final: the `io.github.mozia-platform` namespace is
-> verified in the Maven Central Portal.
-
 Mozia Kotlin SDK for Android — a thin client for the Mozia Core API (Core 1.0.0 and later; 1.0.0
 is qualified against Core 1.1.0): app-user auth, records, files and realtime record
 subscriptions.
 
 ## Installation
 
-### Coordinates (not yet resolvable)
+### Maven Central
 
 ```kotlin
 dependencies {
-    implementation("io.github.mozia-platform:mozia-android:1.0.0") // not published yet
+    implementation("io.github.mozia-platform:mozia-android:1.0.0")
 }
 ```
 
