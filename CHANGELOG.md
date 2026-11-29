@@ -17,13 +17,16 @@ written, not yet run in CI; no live run against Core 1.1.2).
 - **A record `data` sent as a JSON list no longer fails the call.** Core sends a map whose keys are
   exactly `0..n-1` as a list. A non-empty list threw `INVALID_RESPONSE`, failed a whole `query()`
   page for one such row and silently dropped the realtime event. A list now decodes as an
-  index-keyed map (`["a","b"]` -> `{"0":"a","1":"b"}`); the same applies to `acl` and `included`
-  and to `LiveQueryRecord.data`. Values nested inside `data` are not changed.
+  index-keyed map (`["a","b"]` -> `{"0":"a","1":"b"}`); the same applies to the top level of `acl`
+  and `included`, to each included entry's `data`, and to `LiveQueryRecord.data`. Values nested
+  inside `data` are not changed (a nested `[]` stays a list). A scalar `data`, which Core never
+  sends, decodes as `{}`. This follows the SDK response contract for Core 1.1.2 (§4.2, §5).
 
 ### Added
 
 - **`MoziaRecord.readable`** (`Boolean`, default `true`): `false` on a Core 1.1.2 write receipt, so
-  an app can tell a withheld body from an empty record. It is a new last constructor parameter of
+  an app can tell a withheld body from an empty record. Only the JSON boolean `false` counts; an
+  absent flag (every readable record) is `true`. It is a new last constructor parameter of
   the data class, which changes the JVM signatures of its constructor and `copy`: Kotlin and Java
   source that builds a `MoziaRecord` still compiles, but code compiled against 1.0.x that calls the
   constructor or `copy` must be recompiled. Released as a minor version (1.1.0) for that reason;

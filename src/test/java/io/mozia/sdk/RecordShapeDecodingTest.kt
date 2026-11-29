@@ -168,10 +168,57 @@ class RecordShapeDecodingTest {
     }
 
     @Test
-    fun `a data value that is neither object nor list is still an INVALID_RESPONSE MoziaError`() {
+    fun `a scalar data, which Core never sends, is an empty map rather than an error`() = runBlocking {
         server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":"oops","created_at":"c","updated_at":"u"}}"""))
-        val e = failure { RecordsApi(config()).get(1, 2, 1) }
-        assertEquals(MoziaError.INVALID_RESPONSE, e.code)
+        assertTrue(RecordsApi(config()).get(1, 2, 1).data.data.isEmpty())
+    }
+
+    @Test
+    fun `only the boolean false is a receipt`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":{"t":1},"readable":true,"created_at":"c","updated_at":"u"}}"""))
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":{"t":1},"readable":"false","created_at":"c","updated_at":"u"}}"""))
+        assertTrue(RecordsApi(config()).get(1, 2, 1).data.readable)
+        assertTrue(RecordsApi(config()).get(1, 2, 1).data.readable)
+    }
+
+    @Test
+    fun `acl null stays null and nested acl members stay as sent`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"success":true,"data":[
+                {"id":1,"collection_id":2,"data":{},"acl":null,"created_at":"c","updated_at":"u"},
+                {"id":2,"collection_id":2,"data":{},"acl":{"read":{"app_users":[3]},"field_access":[]},"created_at":"c","updated_at":"u"}
+                ]}""",
+            ),
+        )
+        val rows = RecordsApi(config()).query(1, 2).data
+        assertNull(rows[0].acl)
+        @Suppress("UNCHECKED_CAST")
+        val read = rows[1].acl!!["read"] as Map<String, Any?>
+        assertEquals(listOf(3L), read["app_users"])
+        assertEquals(emptyList<Any?>(), rows[1].acl!!["field_access"])
+    }
+
+    @Test
+    fun `included entries get their data normalised and many-mode lists stay lists`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"success":true,"data":{"id":1,"collection_id":2,"data":{"author":7},"created_at":"c","updated_at":"u",
+                "included":{"author":{"id":7,"app_id":1,"data":{},"created_at":null,"updated_at":null},
+                "editor":null,"tags":[],"refs":[{"id":8,"app_id":1,"collection_id":3,"data":["x"],"created_at":"c","updated_at":"u"}]}}}""",
+            ),
+        )
+        val included = RecordsApi(config()).get(1, 2, 1).data.included!!
+        @Suppress("UNCHECKED_CAST")
+        val author = included["author"] as Map<String, Any?>
+        assertEquals(emptyMap<String, Any?>(), author["data"])
+        assertNull(author["created_at"])
+        assertTrue(included.containsKey("editor"))
+        assertNull(included["editor"])
+        assertEquals(emptyList<Any?>(), included["tags"])
+        @Suppress("UNCHECKED_CAST")
+        val ref = (included["refs"] as List<Map<String, Any?>>).single()
+        assertEquals(mapOf("0" to "x"), ref["data"])
     }
 
     @Test
@@ -188,6 +235,12 @@ class RecordShapeDecodingTest {
         val record = gson.fromJson(tree, LiveQueryRecord::class.java)
         assertEquals(mapOf("0" to "a", "1" to "b"), record.data)
         assertTrue(tree.get("data").isJsonArray)
+    }
+
+    @Test
+    fun `realtime record with empty list or scalar data is an empty map`() {
+        assertEquals(emptyMap<String, Any?>(), gson.fromJson(JsonParser.parseString("""{"id":4,"data":[]}"""), LiveQueryRecord::class.java).data)
+        assertEquals(emptyMap<String, Any?>(), gson.fromJson(JsonParser.parseString("""{"id":4,"data":5}"""), LiveQueryRecord::class.java).data)
     }
 
     @Test

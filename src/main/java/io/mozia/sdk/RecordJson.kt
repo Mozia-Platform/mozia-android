@@ -26,15 +26,20 @@ import com.google.gson.stream.JsonWriter
  *   became `INVALID_RESPONSE` for the whole call, failed a whole query page for one such
  *   row, and silently dropped the realtime event.
  *
- * A list becomes an index-keyed object (`["a","b"]` -> `{"0":"a","1":"b"}`), so no value is
- * lost. An absent or null `data` on a [MoziaRecord] becomes `{}`; on a [LiveQueryRecord] it
- * stays null (`record.removed` carries only the id). An absent or null `readable` becomes
- * `true`: Core sends the flag only on a receipt, and Gson would otherwise leave the field
- * `false`. Any other shape (a string `data`, say) is left alone, so Gson still rejects it and
- * the caller gets `MoziaError(INVALID_RESPONSE)`.
+ * `data`, `acl` and `included` pass through `asObject` (SDK response contract §4.2, §5): an
+ * object is kept, a list becomes an index-keyed object (`["a","b"]` -> `{"0":"a","1":"b"}`)
+ * so no value is lost, and a scalar, which Core never sends, becomes `{}`. An absent or null
+ * `data` on a [MoziaRecord] becomes `{}`; on a [LiveQueryRecord] it stays null
+ * (`record.removed` carries only the id). Absent or null `acl` and `included` stay null. Each
+ * included entry's `data` gets the same treatment; a many-mode list of entries stays a list.
+ *
+ * `readable` is `false` only for the JSON boolean `false`. Core sends the flag only on a
+ * receipt, so an absent flag is `true`; Gson would otherwise leave the field `false`, and would
+ * read a string `"false"` as a receipt.
  *
  * Nested values are untouched: inside `data` a list is a legitimate value, and an empty
- * object stored at any depth comes back from Core as `[]`.
+ * object stored at any depth comes back from Core as `[]`. The ACL is kept untyped, so only
+ * its top level is normalised.
  */
 internal object RecordJsonAdapterFactory : TypeAdapterFactory {
 
@@ -55,23 +60,53 @@ internal object RecordJsonAdapterFactory : TypeAdapterFactory {
     }
 
     /**
-     * A shallow copy with the map members fixed. A copy, because reading from a tree (as the
-     * realtime decoder does) hands over the caller's own JsonObject.
+     * A copy with the map members fixed. A copy, because reading from a tree (as the realtime
+     * decoder does) hands over the caller's own JsonObject.
      */
     private fun normalised(record: JsonObject, isRecord: Boolean): JsonObject {
+        val out = copyOf(record)
+        out.presentOrNull("acl")?.let { out.add("acl", asObject(it)) }
+        out.presentOrNull("included")?.let { out.add("included", withEntryData(asObject(it))) }
+        val data = out.presentOrNull("data")
+        if (data != null) out.add("data", asObject(data)) else if (isRecord) out.add("data", JsonObject())
+        if (isRecord) out.addProperty("readable", !out.get("readable").isBooleanFalse())
+        return out
+    }
+
+    private fun asObject(value: JsonElement): JsonObject = when {
+        value.isJsonObject -> value.asJsonObject
+        value.isJsonArray -> JsonObject().also { obj -> value.asJsonArray.forEachIndexed { i, e -> obj.add(i.toString(), e) } }
+        else -> JsonObject()
+    }
+
+    /** `included` is keyed by relation field: an entry, null, or a many-mode list of entries. */
+    private fun withEntryData(included: JsonObject): JsonObject {
         val out = JsonObject()
-        record.entrySet().forEach { (key, value) ->
-            out.add(key, if (key in MAP_MEMBERS && value.isJsonArray) indexKeyed(value.asJsonArray) else value)
-        }
-        if (isRecord) {
-            if (out.get("data")?.isJsonNull != false) out.add("data", JsonObject())
-            if (out.get("readable")?.isJsonNull != false) out.addProperty("readable", true)
+        included.entrySet().forEach { (field, value) ->
+            out.add(
+                field,
+                when {
+                    value.isJsonObject -> entryWithData(value.asJsonObject)
+                    value.isJsonArray -> JsonArray().also { list -> value.asJsonArray.forEach { list.add(entryWithData(it)) } }
+                    else -> value
+                },
+            )
         }
         return out
     }
 
-    private fun indexKeyed(list: JsonArray): JsonObject =
-        JsonObject().also { obj -> list.forEachIndexed { i, element -> obj.add(i.toString(), element) } }
+    private fun entryWithData(entry: JsonElement): JsonElement {
+        val obj = entry as? JsonObject ?: return entry
+        val data = obj.presentOrNull("data") ?: return entry
+        if (data.isJsonObject) return entry
+        return copyOf(obj).apply { add("data", asObject(data)) }
+    }
 
-    private val MAP_MEMBERS = setOf("data", "acl", "included")
+    private fun copyOf(obj: JsonObject): JsonObject =
+        JsonObject().also { copy -> obj.entrySet().forEach { (key, value) -> copy.add(key, value) } }
+
+    private fun JsonObject.presentOrNull(key: String): JsonElement? = get(key)?.takeUnless { it.isJsonNull }
+
+    private fun JsonElement?.isBooleanFalse(): Boolean =
+        this != null && isJsonPrimitive && asJsonPrimitive.isBoolean && !asBoolean
 }
