@@ -158,6 +158,11 @@ collection) gets a receipt from `create`/`update`/`patch` with Core 1.1.2: `reco
 is empty; keep what you sent. A record whose keys are exactly `"0"`, `"1"`, ... can arrive from
 Core as a JSON list; the SDK decodes it back to that index-keyed map.
 
+If your app decodes `MoziaRecord` JSON with its own Gson (for example records it cached as JSON
+with 1.0.x), decode through the SDK's records API instead, or treat a missing `readable` as `true`:
+Gson does not run Kotlin default values, so a plain `Gson().fromJson` of JSON without the flag
+yields `readable == false`, and an absent `data` stays `null`.
+
 Grant access with `mozia collections permissions --app <id> --collection <id> --public-read`
 (or `--app-user create,read`), or a `PUT /api/apps/{app}/collections/{id}` using a server-side key.
 

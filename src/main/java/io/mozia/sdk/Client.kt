@@ -190,9 +190,11 @@ internal fun errorFrom(response: Response): MoziaError {
         null
     }
     val message = envelope?.stringOrNull("message") ?: "Request failed: $status"
-    // 409 falls back to CONFLICT so a delete refused by a code-less proxy or an older Core is
-    // still recognisable; Core itself sends RELATION_DELETE_RESTRICTED.
-    val code = envelope?.stringOrNull("code") ?: if (status == 409) MoziaError.CONFLICT else null
+    // Only a non-empty string is a code (contract 6.1). 409 falls back to CONFLICT so a delete
+    // refused by a code-less proxy or an older Core is still recognisable; Core itself sends
+    // RELATION_DELETE_RESTRICTED.
+    val code = envelope?.stringOrNull("code")?.takeIf { it.isNotEmpty() }
+        ?: if (status == 409) MoziaError.CONFLICT else null
     // Tolerant on purpose. A server with nothing to say for a field answers `"errors": []`,
     // and a field may carry one string instead of a list.
     val errors = (envelope?.get("errors") as? JsonObject)?.entrySet()?.associate { (field, value) ->

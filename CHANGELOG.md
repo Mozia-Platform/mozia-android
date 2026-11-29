@@ -8,6 +8,20 @@ versioning: from 1.0.0, a breaking change bumps the **major** version.
 Source-level fixes for Mozia Core 1.1.2 response shapes, pending runtime qualification (unit tests
 written, not yet run in CI; no live run against Core 1.1.2).
 
+### 1.1.0 compatibility: residual binary breaks
+
+Released as **1.1.0** (owner decision). Source that uses the SDK compiles unchanged, and code compiled
+against 1.0.x that only decodes records, calls the APIs, or constructs `MoziaRecord` still links.
+These still break and need a rebuild or a source change:
+
+- **`MoziaRecord.copy(...)` / `copy$default`.** Both gain the `readable` parameter. Code compiled
+  against 1.0.x that calls `copy` fails with `NoSuchMethodError` until it is recompiled; recompiled
+  Kotlin source is unchanged.
+- **Java source calling the 10-argument constructor.** The 1.0.x constructor is kept for compiled
+  callers only (hidden, so `javac` does not resolve it). Java source must pass `readable` (`true`)
+  when it is recompiled.
+- **`component11()`** is new (`readable`); `component1()`..`component10()` are unchanged.
+
 ### Fixed
 
 - **A write receipt no longer crashes the app.** Core 1.1.2 answers a create/update/patch by a
@@ -18,10 +32,9 @@ written, not yet run in CI; no live run against Core 1.1.2).
   exactly `0..n-1` as a list. A non-empty list threw `INVALID_RESPONSE`, failed a whole `query()`
   page for one such row and silently dropped the realtime event. A list now decodes as an
   index-keyed map (`["a","b"]` -> `{"0":"a","1":"b"}`); the same applies to the top level of `acl`
-  and `included`, to each included entry's `data`, and to `LiveQueryRecord.data`. Values nested
-  inside `data` are not changed (a nested `[]` stays a list). A scalar `data`, which Core never
-  sends, decodes as `{}`. This follows the SDK response contract for Core 1.1.2 (§4.2, §5).
-
+  and `included`, to each included entry's `data` (absent or null there becomes `{}`), and to
+  `LiveQueryRecord.data`. Values nested inside `data` are not changed (a nested `[]` stays a list).
+  A scalar `data`, which Core never sends, decodes as `{}`. This follows the SDK response contract for Core 1.1.2 (§4.2, §5).
 - **A `null` `created_at`/`updated_at` no longer leaves a null in a non-null String.** Core may
   send `null` for rows imported without timestamps; `MoziaRecord.createdAt`/`updatedAt` are then
   `""` (documented fallback, contract §2.1). `LiveQueryRecord` timestamps were already nullable.
@@ -31,15 +44,19 @@ written, not yet run in CI; no live run against Core 1.1.2).
 - **`MoziaRecord.readable`** (`Boolean`, default `true`): `false` on a Core 1.1.2 write receipt, so
   an app can tell a withheld body from an empty record. Only the JSON boolean `false` counts; an
   absent flag (every readable record) is `true`. It is a new last constructor parameter of the data
-  class. The 1.0.x constructor is kept as a hidden constructor with the same parameters and
-  defaults, so code compiled against 1.0.x that constructs a `MoziaRecord` still links. What still
-  changes for compiled callers: `copy` (its JVM signature and its default-argument variant gain the
-  parameter, so code compiled against 1.0.x that calls `copy` must be recompiled), and Java source
-  that calls the 10-argument constructor must pass `readable` when recompiled. `component1..10` are
-  unchanged and `component11` is new. Decoding-only apps are unaffected. Release version (1.1.0 or
-  2.0.0) is an owner decision.
-- `MoziaError.CONFLICT` and `MoziaError.RELATION_DELETE_RESTRICTED`. A 409 whose body has no code
-  now reports `CONFLICT` (other code-less refusals still leave `code` null).
+  class; the 1.0.x constructor is kept as a hidden constructor with the same parameters and
+  defaults, so code compiled against 1.0.x that constructs a `MoziaRecord` still links.
+- `MoziaError.CONFLICT` and `MoziaError.RELATION_DELETE_RESTRICTED`. A 409 whose body has no code,
+  or an empty one, now reports `CONFLICT`. Other code-less refusals leave `code` null; an empty
+  `code` string is no longer passed through.
+
+### Changed
+
+- **`MoziaRecord.equals`, `hashCode` and `toString` include `readable`.** A receipt is not equal to
+  a readable record with the same identity and timestamps, and `toString` prints `readable=...`.
+- **Apps that decode `MoziaRecord` with their own Gson** (for example records cached as JSON by a
+  1.0.x app) get `readable = false` for JSON without the flag, because Gson does not run Kotlin
+  default values. Decode through the SDK, or treat a missing `readable` as `true`.
 
 ## [1.0.0]
 

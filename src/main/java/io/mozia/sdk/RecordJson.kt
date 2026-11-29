@@ -31,7 +31,8 @@ import com.google.gson.stream.JsonWriter
  * so no value is lost, and a scalar, which Core never sends, becomes `{}`. An absent or null
  * `data` on a [MoziaRecord] becomes `{}`; on a [LiveQueryRecord] it stays null
  * (`record.removed` carries only the id). Absent or null `acl` and `included` stay null. Each
- * included entry's `data` gets the same treatment; a many-mode list of entries stays a list.
+ * included entry's `data` gets the same treatment, absent or null included; a many-mode list
+ * of entries stays a list.
  *
  * An absent or null `created_at`/`updated_at` on a [MoziaRecord] becomes `""`: Core sends
  * `null` for rows imported without timestamps (contract §2.1), and the non-null String would
@@ -102,11 +103,12 @@ internal object RecordJsonAdapterFactory : TypeAdapterFactory {
         return out
     }
 
+    /** An entry's `data` as an object; absent or null becomes `{}` (contract 5.2). */
     private fun entryWithData(entry: JsonElement): JsonElement {
         val obj = entry as? JsonObject ?: return entry
-        val data = obj.presentOrNull("data") ?: return entry
-        if (data.isJsonObject) return entry
-        return copyOf(obj).apply { add("data", asObject(data)) }
+        val data = obj.presentOrNull("data")
+        if (data?.isJsonObject == true) return entry
+        return copyOf(obj).apply { add("data", data?.let(::asObject) ?: JsonObject()) }
     }
 
     private val TIMESTAMPS = listOf("created_at", "updated_at")

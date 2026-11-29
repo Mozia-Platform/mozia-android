@@ -94,8 +94,37 @@ class RecordShapeDecodingTest {
     fun `update and patch receipts decode the same way`() = runBlocking {
         server.enqueue(ok(receipt))
         server.enqueue(ok(receipt))
-        assertTrue(RecordsApi(config()).update(1, 2, 9, mapOf("t" to 1)).data.data.isEmpty())
-        assertTrue(RecordsApi(config()).patch(1, 2, 9, mapOf("t" to 1)).data.data.isEmpty())
+        val updated = RecordsApi(config()).update(1, 2, 9, mapOf("t" to 1)).data
+        val patched = RecordsApi(config()).patch(1, 2, 9, mapOf("t" to 1)).data
+        assertTrue(updated.data.isEmpty())
+        assertFalse(updated.readable)
+        assertTrue(patched.data.isEmpty())
+        assertFalse(patched.readable)
+        assertEquals(listOf("PUT", "PATCH"), listOf(server.takeRequest().method, server.takeRequest().method))
+    }
+
+    @Test
+    fun `an empty included list is an empty map`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":{},"included":[],"created_at":"c","updated_at":"u"}}"""))
+        assertEquals(emptyMap<String, Any?>(), RecordsApi(config()).get(1, 2, 1).data.included)
+    }
+
+    @Test
+    fun `an included entry with absent or null data gets an empty data map`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"success":true,"data":{"id":1,"collection_id":2,"data":{},"created_at":"c","updated_at":"u",
+                "included":{"author":{"id":7,"app_id":1},"editor":{"id":8,"app_id":1,"data":null},
+                "refs":[{"id":9,"app_id":1,"collection_id":3}]}}}""",
+            ),
+        )
+        val included = RecordsApi(config()).get(1, 2, 1).data.included!!
+        @Suppress("UNCHECKED_CAST")
+        fun entry(value: Any?) = value as Map<String, Any?>
+        assertEquals(emptyMap<String, Any?>(), entry(included["author"])["data"])
+        assertEquals(emptyMap<String, Any?>(), entry(included["editor"])["data"])
+        assertEquals(emptyMap<String, Any?>(), entry((included["refs"] as List<*>).single())["data"])
+        assertEquals(7L, entry(included["author"])["id"])
     }
 
     @Test
@@ -145,7 +174,8 @@ class RecordShapeDecodingTest {
         )
         val r = RecordsApi(config()).get(1, 2, 1).data
         assertEquals(emptyMap<String, Any?>(), r.acl)
-        assertEquals(mapOf("0" to mapOf("id" to 5L)), r.included)
+        // The entry had no `data`; included entries always get one (contract 5.2).
+        assertEquals(mapOf("0" to mapOf("id" to 5L, "data" to emptyMap<String, Any?>())), r.included)
     }
 
     @Test
@@ -304,6 +334,14 @@ class RecordShapeDecodingTest {
         assertEquals(409, e.status)
         assertEquals(MoziaError.RELATION_DELETE_RESTRICTED, e.code)
         assertEquals("Record is still referenced.", e.message)
+    }
+
+    @Test
+    fun `a 409 with an empty code falls back to CONFLICT`() {
+        server.enqueue(ok("""{"success":false,"message":"Conflict.","code":""}""", 409))
+        val e = failure { RecordsApi(config()).delete(1, 2, 3) }
+        assertEquals(MoziaError.CONFLICT, e.code)
+        assertEquals("Conflict.", e.message)
     }
 
     @Test
