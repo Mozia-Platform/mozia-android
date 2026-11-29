@@ -69,7 +69,31 @@ data class MoziaRecord(
     @SerializedName("created_by") val createdBy: Long? = null,
     val included: Map<String, Any?>? = null,
     val readable: Boolean = true,
-)
+) {
+    /**
+     * The 1.0.x primary constructor, kept for binary compatibility only.
+     *
+     * Same parameters and defaults as before [readable] existed, so code compiled against
+     * 1.0.x still links: Java and Kotlin calls with every argument use this signature, and
+     * Kotlin calls that left arguments out use the default-argument constructor generated
+     * for it. Hidden from source, where the primary constructor (with `readable = true`)
+     * covers every such call; this is why it is not a visible overload, which would make
+     * calls that rely on defaults ambiguous.
+     */
+    @Deprecated("Binary compatibility with mozia-android 1.0.x", level = DeprecationLevel.HIDDEN)
+    constructor(
+        id: Long,
+        collectionId: Long,
+        data: Map<String, Any?>,
+        createdAt: String,
+        updatedAt: String,
+        appId: Long? = null,
+        acl: Map<String, Any?>? = null,
+        isOwner: Boolean? = null,
+        createdBy: Long? = null,
+        included: Map<String, Any?>? = null,
+    ) : this(id, collectionId, data, createdAt, updatedAt, appId, acl, isOwner, createdBy, included, true)
+}
 
 /** File metadata as Core's `FileResource` returns it. Core never returns a storage path. */
 data class File(

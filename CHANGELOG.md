@@ -30,11 +30,14 @@ written, not yet run in CI; no live run against Core 1.1.2).
 
 - **`MoziaRecord.readable`** (`Boolean`, default `true`): `false` on a Core 1.1.2 write receipt, so
   an app can tell a withheld body from an empty record. Only the JSON boolean `false` counts; an
-  absent flag (every readable record) is `true`. It is a new last constructor parameter of
-  the data class, which changes the JVM signatures of its constructor and `copy`: Kotlin and Java
-  source that builds a `MoziaRecord` still compiles, but code compiled against 1.0.x that calls the
-  constructor or `copy` must be recompiled. Released as a minor version (1.1.0) for that reason;
-  decoding-only apps are unaffected.
+  absent flag (every readable record) is `true`. It is a new last constructor parameter of the data
+  class. The 1.0.x constructor is kept as a hidden constructor with the same parameters and
+  defaults, so code compiled against 1.0.x that constructs a `MoziaRecord` still links. What still
+  changes for compiled callers: `copy` (its JVM signature and its default-argument variant gain the
+  parameter, so code compiled against 1.0.x that calls `copy` must be recompiled), and Java source
+  that calls the 10-argument constructor must pass `readable` when recompiled. `component1..10` are
+  unchanged and `component11` is new. Decoding-only apps are unaffected. Release version (1.1.0 or
+  2.0.0) is an owner decision.
 - `MoziaError.CONFLICT` and `MoziaError.RELATION_DELETE_RESTRICTED`. A 409 whose body has no code
   now reports `CONFLICT` (other code-less refusals still leave `code` null).
 

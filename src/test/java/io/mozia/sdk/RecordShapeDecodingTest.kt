@@ -235,6 +235,38 @@ class RecordShapeDecodingTest {
     }
 
     @Test
+    fun `the 1_0_x constructor signatures still link for compiled callers`() {
+        val oldParameters = arrayOf<Class<*>?>(
+            Long::class.javaPrimitiveType, Long::class.javaPrimitiveType, Map::class.java,
+            String::class.java, String::class.java, Long::class.javaObjectType, Map::class.java,
+            Boolean::class.javaObjectType, Long::class.javaObjectType, Map::class.java,
+        )
+        // What Java callers, and Kotlin callers passing every argument, compiled to.
+        val full = MoziaRecord::class.java.getDeclaredConstructor(*oldParameters)
+            .newInstance(1L, 2L, mapOf("t" to 1L), "c", "u", 3L, null, true, 4L, null)
+        assertTrue(full.readable)
+        assertEquals(3L, full.appId)
+        assertEquals(4L, full.createdBy)
+
+        // What Kotlin callers that left out appId..included compiled to: the default-argument
+        // constructor, with mask bits 5..9 set.
+        val marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
+        val defaulted = MoziaRecord::class.java
+            .getDeclaredConstructor(*oldParameters, Int::class.javaPrimitiveType, marker)
+            .newInstance(1L, 2L, emptyMap<String, Any?>(), "c", "u", null, null, null, null, null, 0x3E0, null)
+        assertTrue(defaulted.readable)
+        assertNull(defaulted.appId)
+        assertNull(defaulted.acl)
+    }
+
+    @Test
+    fun `copy keeps a receipt unreadable`() = runBlocking {
+        server.enqueue(ok(receipt))
+        val record = RecordsApi(config()).create(1, 2, mapOf("t" to 1)).data
+        assertFalse(record.copy(appId = 5).readable)
+    }
+
+    @Test
     fun `encoding a record is unchanged`() {
         val r = MoziaRecord(id = 1, collectionId = 2, data = mapOf("t" to 1L), createdAt = "c", updatedAt = "u")
         val tree = gson.toJsonTree(r).asJsonObject
