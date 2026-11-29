@@ -222,6 +222,19 @@ class RecordShapeDecodingTest {
     }
 
     @Test
+    fun `null timestamps decode as empty strings on show, in a page and on realtime`() = runBlocking {
+        val nullStamps = """{"id":1,"collection_id":2,"data":{"t":1},"created_at":null,"updated_at":null}"""
+        server.enqueue(ok("""{"success":true,"data":$nullStamps}"""))
+        server.enqueue(ok("""{"success":true,"data":[$nullStamps,{"id":2,"collection_id":2,"data":{},"created_at":"c","updated_at":"u"}]}"""))
+        val shown = RecordsApi(config()).get(1, 2, 1).data
+        assertEquals("", shown.createdAt)
+        assertEquals("", shown.updatedAt)
+        assertEquals(listOf(1L, 2L), RecordsApi(config()).query(1, 2).data.map { it.id })
+        val live = gson.fromJson(JsonParser.parseString(nullStamps), LiveQueryRecord::class.java)
+        assertNull(live.createdAt)
+    }
+
+    @Test
     fun `encoding a record is unchanged`() {
         val r = MoziaRecord(id = 1, collectionId = 2, data = mapOf("t" to 1L), createdAt = "c", updatedAt = "u")
         val tree = gson.toJsonTree(r).asJsonObject

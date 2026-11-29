@@ -49,6 +49,8 @@ data class QueryParams(
  *   pass an `acl` on update. Sent for app-user sessions only.
  * @property createdBy The creating app user's id, sent alongside [acl].
  * @property included Related records requested with `include`.
+ * @property createdAt ISO-8601, or `""` when Core sent `null` (rows imported without
+ *   timestamps; records written through the API always have one).
  * @property readable `false` when Core withheld the record's content: a create, update or
  *   patch by a caller that may write the record but not read it returns only the record's
  *   identity and timestamps (Core 1.1.2). [data] is then empty and [acl], [isOwner],

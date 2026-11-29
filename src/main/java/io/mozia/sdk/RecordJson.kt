@@ -33,6 +33,10 @@ import com.google.gson.stream.JsonWriter
  * (`record.removed` carries only the id). Absent or null `acl` and `included` stay null. Each
  * included entry's `data` gets the same treatment; a many-mode list of entries stays a list.
  *
+ * An absent or null `created_at`/`updated_at` on a [MoziaRecord] becomes `""`: Core sends
+ * `null` for rows imported without timestamps (contract §2.1), and the non-null String would
+ * otherwise hold `null` and throw at first use, as `data` did.
+ *
  * `readable` is `false` only for the JSON boolean `false`. Core sends the flag only on a
  * receipt, so an absent flag is `true`; Gson would otherwise leave the field `false`, and would
  * read a string `"false"` as a receipt.
@@ -69,7 +73,10 @@ internal object RecordJsonAdapterFactory : TypeAdapterFactory {
         out.presentOrNull("included")?.let { out.add("included", withEntryData(asObject(it))) }
         val data = out.presentOrNull("data")
         if (data != null) out.add("data", asObject(data)) else if (isRecord) out.add("data", JsonObject())
-        if (isRecord) out.addProperty("readable", !out.get("readable").isBooleanFalse())
+        if (isRecord) {
+            out.addProperty("readable", !out.get("readable").isBooleanFalse())
+            for (key in TIMESTAMPS) if (out.presentOrNull(key) == null) out.addProperty(key, "")
+        }
         return out
     }
 
@@ -101,6 +108,8 @@ internal object RecordJsonAdapterFactory : TypeAdapterFactory {
         if (data.isJsonObject) return entry
         return copyOf(obj).apply { add("data", asObject(data)) }
     }
+
+    private val TIMESTAMPS = listOf("created_at", "updated_at")
 
     private fun copyOf(obj: JsonObject): JsonObject =
         JsonObject().also { copy -> obj.entrySet().forEach { (key, value) -> copy.add(key, value) } }

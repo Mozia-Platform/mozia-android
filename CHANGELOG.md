@@ -22,6 +22,10 @@ written, not yet run in CI; no live run against Core 1.1.2).
   inside `data` are not changed (a nested `[]` stays a list). A scalar `data`, which Core never
   sends, decodes as `{}`. This follows the SDK response contract for Core 1.1.2 (§4.2, §5).
 
+- **A `null` `created_at`/`updated_at` no longer leaves a null in a non-null String.** Core may
+  send `null` for rows imported without timestamps; `MoziaRecord.createdAt`/`updatedAt` are then
+  `""` (documented fallback, contract §2.1). `LiveQueryRecord` timestamps were already nullable.
+
 ### Added
 
 - **`MoziaRecord.readable`** (`Boolean`, default `true`): `false` on a Core 1.1.2 write receipt, so
