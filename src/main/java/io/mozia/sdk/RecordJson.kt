@@ -28,8 +28,10 @@ import com.google.gson.stream.JsonWriter
  *
  * A list becomes an index-keyed object (`["a","b"]` -> `{"0":"a","1":"b"}`), so no value is
  * lost. An absent or null `data` on a [MoziaRecord] becomes `{}`; on a [LiveQueryRecord] it
- * stays null (`record.removed` carries only the id). Any other shape (a string `data`, say)
- * is left alone, so Gson still rejects it and the caller gets `MoziaError(INVALID_RESPONSE)`.
+ * stays null (`record.removed` carries only the id). An absent or null `readable` becomes
+ * `true`: Core sends the flag only on a receipt, and Gson would otherwise leave the field
+ * `false`. Any other shape (a string `data`, say) is left alone, so Gson still rejects it and
+ * the caller gets `MoziaError(INVALID_RESPONSE)`.
  *
  * Nested values are untouched: inside `data` a list is a legitimate value, and an empty
  * object stored at any depth comes back from Core as `[]`.
@@ -61,7 +63,10 @@ internal object RecordJsonAdapterFactory : TypeAdapterFactory {
         record.entrySet().forEach { (key, value) ->
             out.add(key, if (key in MAP_MEMBERS && value.isJsonArray) indexKeyed(value.asJsonArray) else value)
         }
-        if (isRecord && out.get("data")?.isJsonNull != false) out.add("data", JsonObject())
+        if (isRecord) {
+            if (out.get("data")?.isJsonNull != false) out.add("data", JsonObject())
+            if (out.get("readable")?.isJsonNull != false) out.addProperty("readable", true)
+        }
         return out
     }
 

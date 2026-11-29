@@ -49,6 +49,11 @@ data class QueryParams(
  *   pass an `acl` on update. Sent for app-user sessions only.
  * @property createdBy The creating app user's id, sent alongside [acl].
  * @property included Related records requested with `include`.
+ * @property readable `false` when Core withheld the record's content: a create, update or
+ *   patch by a caller that may write the record but not read it returns only the record's
+ *   identity and timestamps (Core 1.1.2). [data] is then empty and [acl], [isOwner],
+ *   [createdBy] and [included] are null; that does not mean the record is empty. Keep what
+ *   you sent, or read the record with a principal that may. `true` for every other response.
  */
 data class MoziaRecord(
     val id: Long,
@@ -61,6 +66,7 @@ data class MoziaRecord(
     @SerializedName("is_owner") val isOwner: Boolean? = null,
     @SerializedName("created_by") val createdBy: Long? = null,
     val included: Map<String, Any?>? = null,
+    val readable: Boolean = true,
 )
 
 /** File metadata as Core's `FileResource` returns it. Core never returns a storage path. */

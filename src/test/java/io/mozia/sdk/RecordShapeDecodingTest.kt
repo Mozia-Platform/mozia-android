@@ -6,6 +6,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -20,7 +21,8 @@ import org.junit.Test
  * NullPointerException; and Gson's map adapter throws on a non-empty JSON list, which PHP
  * sends for a `data` whose keys are exactly `0..n-1` (R6), so one such row failed the call or
  * the whole query page with INVALID_RESPONSE, and a realtime event was dropped.
- * [RecordJsonAdapterFactory] normalises both before binding.
+ * [RecordJsonAdapterFactory] normalises both before binding, and fills [MoziaRecord.readable]
+ * (sent only on a receipt) for the same reason: Gson would leave an absent Boolean `false`.
  */
 class RecordShapeDecodingTest {
 
@@ -70,6 +72,22 @@ class RecordShapeDecodingTest {
         assertNull(r.isOwner)
         assertNull(r.createdBy)
         assertNull(r.included)
+        assertFalse(r.readable)
+    }
+
+    @Test
+    fun `a readable record is readable when Core sends no flag`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":{},"created_at":"c","updated_at":"u"}}"""))
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":{},"readable":null,"created_at":"c","updated_at":"u"}}"""))
+        assertTrue(RecordsApi(config()).get(1, 2, 1).data.readable)
+        assertTrue(RecordsApi(config()).get(1, 2, 1).data.readable)
+    }
+
+    @Test
+    fun `query rows are readable and a constructed record defaults to readable`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":[{"id":1,"collection_id":2,"data":[],"created_at":"c","updated_at":"u"}]}"""))
+        assertTrue(RecordsApi(config()).query(1, 2).data.single().readable)
+        assertTrue(MoziaRecord(id = 1, collectionId = 2, data = emptyMap(), createdAt = "c", updatedAt = "u").readable)
     }
 
     @Test
