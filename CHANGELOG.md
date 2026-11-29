@@ -3,6 +3,28 @@
 All notable changes to the Mozia Android SDK are documented here. The library follows semantic
 versioning: from 1.0.0, a breaking change bumps the **major** version.
 
+## [Unreleased]
+
+Source-level fixes for Mozia Core 1.1.2 response shapes, pending runtime qualification (unit tests
+written, not yet run in CI; no live run against Core 1.1.2).
+
+### Fixed
+
+- **A write receipt no longer crashes the app.** Core 1.1.2 answers a create/update/patch by a
+  caller that may write but not read the record with `{id, app_id, collection_id, readable:false,
+  created_at, updated_at}` and no `data`. Gson left the non-null `MoziaRecord.data` null, and the
+  first `record.data[...]` threw a NullPointerException. `data` is now `{}` when absent or null.
+- **A record `data` sent as a JSON list no longer fails the call.** Core sends a map whose keys are
+  exactly `0..n-1` as a list. A non-empty list threw `INVALID_RESPONSE`, failed a whole `query()`
+  page for one such row and silently dropped the realtime event. A list now decodes as an
+  index-keyed map (`["a","b"]` -> `{"0":"a","1":"b"}`); the same applies to `acl` and `included`
+  and to `LiveQueryRecord.data`. Values nested inside `data` are not changed.
+
+### Added
+
+- `MoziaError.CONFLICT` and `MoziaError.RELATION_DELETE_RESTRICTED`. A 409 whose body has no code
+  now reports `CONFLICT` (other code-less refusals still leave `code` null).
+
 ## [1.0.0]
 
 **First public release** on Maven Central, as `io.github.mozia-platform:mozia-android:1.0.0`

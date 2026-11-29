@@ -1,0 +1,200 @@
+package io.mozia.sdk
+
+import com.google.gson.JsonParser
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Record shapes Core 1.1.2 sends that the 1.0.0 decoder did not survive.
+ *
+ * Root causes: Gson allocates [MoziaRecord] without its constructor, so the A3 write receipt
+ * (no `data`) left the non-null `data` null and the first `record.data[...]` threw a
+ * NullPointerException; and Gson's map adapter throws on a non-empty JSON list, which PHP
+ * sends for a `data` whose keys are exactly `0..n-1` (R6), so one such row failed the call or
+ * the whole query page with INVALID_RESPONSE, and a realtime event was dropped.
+ * [RecordJsonAdapterFactory] normalises both before binding.
+ */
+class RecordShapeDecodingTest {
+
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun start() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun stop() {
+        server.shutdown()
+    }
+
+    private fun config() = MoziaConfig(server.url("/").toString().trimEnd('/'), "mz_test_key", "session")
+    private fun ok(body: String, code: Int = 200) =
+        MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
+
+    private val receipt = """{"success":true,"data":{"id":9,"app_id":1,"collection_id":2,"readable":false,
+        "created_at":"2026-11-29T10:00:00.000000Z","updated_at":"2026-11-29T10:00:00.000000Z"}}"""
+
+    private fun failure(block: suspend () -> Unit): MoziaError = runBlocking {
+        try {
+            block()
+        } catch (e: MoziaError) {
+            return@runBlocking e
+        }
+        fail("expected MoziaError")
+        throw AssertionError()
+    }
+
+    @Test
+    fun `a write receipt without data decodes to an empty, usable data map`() = runBlocking {
+        server.enqueue(ok(receipt))
+        val r = RecordsApi(config()).create(1, 2, mapOf("title" to "t")).data
+        assertEquals(9L, r.id)
+        assertEquals(1L, r.appId)
+        assertEquals(2L, r.collectionId)
+        assertEquals("2026-11-29T10:00:00.000000Z", r.createdAt)
+        // Each of these threw a NullPointerException before the adapter.
+        assertTrue(r.data.isEmpty())
+        assertNull(r.data["title"])
+        assertEquals(0, r.data.entries.count())
+        assertNull(r.acl)
+        assertNull(r.isOwner)
+        assertNull(r.createdBy)
+        assertNull(r.included)
+    }
+
+    @Test
+    fun `update and patch receipts decode the same way`() = runBlocking {
+        server.enqueue(ok(receipt))
+        server.enqueue(ok(receipt))
+        assertTrue(RecordsApi(config()).update(1, 2, 9, mapOf("t" to 1)).data.data.isEmpty())
+        assertTrue(RecordsApi(config()).patch(1, 2, 9, mapOf("t" to 1)).data.data.isEmpty())
+    }
+
+    @Test
+    fun `explicit null data decodes to an empty map`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":null,"created_at":"c","updated_at":"u"}}"""))
+        assertTrue(RecordsApi(config()).get(1, 2, 1).data.data.isEmpty())
+    }
+
+    @Test
+    fun `a non-empty list data becomes an index-keyed map without losing values`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":["a",{"k":2},null],"created_at":"c","updated_at":"u"}}"""))
+        val data = RecordsApi(config()).get(1, 2, 1).data.data
+        assertEquals(setOf("0", "1", "2"), data.keys)
+        assertEquals("a", data["0"])
+        assertEquals(mapOf("k" to 2L), data["1"])
+        assertTrue(data.containsKey("2"))
+        assertNull(data["2"])
+    }
+
+    @Test
+    fun `an empty list data is an empty map`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":[],"created_at":"c","updated_at":"u"}}"""))
+        assertTrue(RecordsApi(config()).get(1, 2, 1).data.data.isEmpty())
+    }
+
+    @Test
+    fun `numeric string keys stay string keys`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":{"10":"a","2":"b"},"created_at":"c","updated_at":"u"}}"""))
+        assertEquals(mapOf("10" to "a", "2" to "b"), RecordsApi(config()).get(1, 2, 1).data.data)
+    }
+
+    @Test
+    fun `nested lists inside data are values and stay lists`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":{"tags":["x","y"],"empty":[]},"created_at":"c","updated_at":"u"}}"""))
+        val data = RecordsApi(config()).get(1, 2, 1).data.data
+        assertEquals(listOf("x", "y"), data["tags"])
+        assertEquals(emptyList<Any?>(), data["empty"])
+    }
+
+    @Test
+    fun `list-shaped acl and included become maps`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"success":true,"data":{"id":1,"collection_id":2,"data":{"t":1},"acl":[],
+                "included":[{"id":5}],"created_at":"c","updated_at":"u"}}""",
+            ),
+        )
+        val r = RecordsApi(config()).get(1, 2, 1).data
+        assertEquals(emptyMap<String, Any?>(), r.acl)
+        assertEquals(mapOf("0" to mapOf("id" to 5L)), r.included)
+    }
+
+    @Test
+    fun `one list-shaped row does not fail the query page`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"success":true,"data":[
+                {"id":1,"collection_id":2,"data":{"title":"alpha"},"created_at":"c","updated_at":"u"},
+                {"id":2,"collection_id":2,"data":["zero","one"],"created_at":"c","updated_at":"u"},
+                {"id":3,"collection_id":2,"data":[],"created_at":"c","updated_at":"u"}
+                ],"meta":{"total":3,"limit":20,"skip":0}}""",
+            ),
+        )
+        val page = RecordsApi(config()).query(1, 2)
+        assertEquals(3, page.data.size)
+        assertEquals("alpha", page.data[0].data["title"])
+        assertEquals(mapOf("0" to "zero", "1" to "one"), page.data[1].data)
+        assertTrue(page.data[2].data.isEmpty())
+        assertEquals(3, page.meta?.total)
+    }
+
+    @Test
+    fun `a data value that is neither object nor list is still an INVALID_RESPONSE MoziaError`() {
+        server.enqueue(ok("""{"success":true,"data":{"id":1,"collection_id":2,"data":"oops","created_at":"c","updated_at":"u"}}"""))
+        val e = failure { RecordsApi(config()).get(1, 2, 1) }
+        assertEquals(MoziaError.INVALID_RESPONSE, e.code)
+    }
+
+    @Test
+    fun `encoding a record is unchanged`() {
+        val r = MoziaRecord(id = 1, collectionId = 2, data = mapOf("t" to 1L), createdAt = "c", updatedAt = "u")
+        val tree = gson.toJsonTree(r).asJsonObject
+        assertEquals(JsonParser.parseString("""{"t":1}"""), tree.get("data"))
+        assertEquals(r, gson.fromJson(tree, MoziaRecord::class.java))
+    }
+
+    @Test
+    fun `realtime record with list data becomes an index-keyed map, and the event tree is not mutated`() {
+        val tree = JsonParser.parseString("""{"id":4,"data":["a","b"],"created_at":"c","updated_at":"u"}""").asJsonObject
+        val record = gson.fromJson(tree, LiveQueryRecord::class.java)
+        assertEquals(mapOf("0" to "a", "1" to "b"), record.data)
+        assertTrue(tree.get("data").isJsonArray)
+    }
+
+    @Test
+    fun `realtime record without data keeps data null`() {
+        val record = gson.fromJson(JsonParser.parseString("""{"id":4}"""), LiveQueryRecord::class.java)
+        assertEquals(4L, record.id)
+        assertNull(record.data)
+    }
+
+    @Test
+    fun `409 RELATION_DELETE_RESTRICTED keeps its code`() {
+        server.enqueue(
+            ok("""{"success":false,"message":"Record is still referenced.","code":"RELATION_DELETE_RESTRICTED"}""", 409),
+        )
+        val e = failure { RecordsApi(config()).delete(1, 2, 3) }
+        assertEquals(409, e.status)
+        assertEquals(MoziaError.RELATION_DELETE_RESTRICTED, e.code)
+        assertEquals("Record is still referenced.", e.message)
+    }
+
+    @Test
+    fun `a code-less 409 falls back to CONFLICT`() {
+        server.enqueue(MockResponse().setResponseCode(409))
+        val e = failure { RecordsApi(config()).delete(1, 2, 3) }
+        assertEquals(409, e.status)
+        assertEquals(MoziaError.CONFLICT, e.code)
+    }
+}

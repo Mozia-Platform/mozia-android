@@ -7,8 +7,9 @@ package io.mozia.sdk
  * [status] is the HTTP status, [code] the envelope code (`VALIDATION_ERROR`, `FORBIDDEN`,
  * `NOT_FOUND`, `RATE_LIMIT`, `PAYLOAD_TOO_LARGE`, `REALTIME_UNAVAILABLE`, ...), [errors]
  * the per-field validation messages and [retryAfter] the `Retry-After` header of a 429 in
- * seconds. A body that is not JSON, or a `null` message, still produces a MoziaError with a
- * generic message rather than an exception from the parser.
+ * seconds. A 409 without a body code reports [CONFLICT]; every other code-less refusal
+ * leaves [code] null. A body that is not JSON, or a `null` message, still produces a
+ * MoziaError with a generic message rather than an exception from the parser.
  *
  * A failure raised on the device has [status] 0: [NETWORK_ERROR] (the request did not
  * complete; see [cause]), [CLIENT_UNSUPPORTED] (a server-key feature, refused without a
@@ -45,5 +46,11 @@ class MoziaError @JvmOverloads constructor(
         const val RATE_LIMIT = "RATE_LIMIT"
         const val PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
         const val REALTIME_UNAVAILABLE = "REALTIME_UNAVAILABLE"
+
+        /** A 409 whose body has no code (a proxy, or an older Core). */
+        const val CONFLICT = "CONFLICT"
+
+        /** 409 on delete: another record still points at this one through a `restrict` relation. */
+        const val RELATION_DELETE_RESTRICTED = "RELATION_DELETE_RESTRICTED"
     }
 }
