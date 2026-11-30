@@ -23,6 +23,26 @@ class RecordsApi(private val config: MoziaConfig) {
         return request(config, appPath(appId, "/collections/$collectionId/records"), query = query)
     }
 
+    /**
+     * Full-text search across the caller's readable records (`GET /search`). Returns a page
+     * in the same shape as [query]; hidden fields never contribute a match.
+     */
+    suspend fun search(
+        appId: AppId,
+        q: String,
+        limit: Int? = null,
+        skip: Int? = null,
+        collectionId: Long? = null
+    ): PaginatedResponse<MoziaRecord> {
+        val query = buildList {
+            add("q" to q)
+            limit?.let { add("limit" to it.toString()) }
+            skip?.let { add("skip" to it.toString()) }
+            collectionId?.let { add("collection_id" to it.toString()) }
+        }
+        return request(config, appPath(appId, "/search"), query = query)
+    }
+
     suspend fun get(appId: AppId, collectionId: Long, recordId: Long): RecordResponse =
         request(config, appPath(appId, "/collections/$collectionId/records/$recordId"))
 
