@@ -13,9 +13,9 @@
 
 ---
 
-Mozia Kotlin SDK for Android — a thin client for the Mozia Core API (Core 1.0.0 and later; 1.0.0
-is qualified against Core 1.1.0): app-user auth, records, files and realtime record
-subscriptions.
+Mozia Kotlin SDK for Android — a thin client for the Mozia Core API (minimum compatible
+Mozia Core 1.2.0; 1.1.0 is qualified against Core 1.2.0): app-user auth, records, files and
+realtime record subscriptions.
 
 ## Installation
 
@@ -23,7 +23,7 @@ subscriptions.
 
 ```kotlin
 dependencies {
-    implementation("io.github.mozia-platform:mozia-android:1.0.0")
+    implementation("io.github.mozia-platform:mozia-android:1.1.0")
 }
 ```
 
@@ -35,7 +35,7 @@ Build the AAR, sources and javadoc into a file repository inside this checkout (
 
 ```bash
 ./gradlew publishReleasePublicationToBuildLocalRepository
-# -> build/repo/io/github/mozia-platform/mozia-android/1.0.0/
+# -> build/repo/io/github/mozia-platform/mozia-android/1.1.0/
 ```
 
 and point a consuming project at it:
