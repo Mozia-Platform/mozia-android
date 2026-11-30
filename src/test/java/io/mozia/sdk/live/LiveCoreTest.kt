@@ -266,6 +266,11 @@ class LiveCoreTest {
         // The collection gate: app users may create in dropbox but never read it.
         val dropbox = a.collections.getValue("dropbox")
         val boxed = owner.records.create(a.appId, dropbox, mapOf("title" to "in the box")).data
+        // A protected write (the caller may create but not read here) comes back as Core
+        // 1.1.2's receipt: readable=false, the new id, and no fields.
+        assertEquals(false, boxed.readable)
+        assertTrue(boxed.id > 0)
+        assertTrue(boxed.data.isEmpty())
         assertEquals(404, failure { owner.records.get(a.appId, dropbox, boxed.id) }.status)
         assertEquals(404, failure { bea.records.query(a.appId, dropbox) }.status)
 
