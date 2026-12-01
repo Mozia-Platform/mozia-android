@@ -122,7 +122,7 @@ class InstallationsApiTest {
         val req = server.takeRequest()
         assertEquals("DELETE", req.method)
         assertEquals("/api/apps/1/me/installation", req.path)
-        assertEquals(0, req.body.size())
+        assertEquals(0, req.body.size)
         assertTrue(response.success)
         assertEquals("Installation removed.", response.message)
     }
