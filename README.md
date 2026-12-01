@@ -138,6 +138,92 @@ WebSocket. Callbacks run on a background thread.
 require a server key or a dashboard session — and push answers 501, cloud code 503 even then —
 and a server key must never ship in an app. Call them from your own backend.
 
+## Device installations (self-service) — Unreleased, requires Core 1.3.0
+
+> **Not in the published 1.1.0 release.** The `mozia.installations` API and
+> `MoziaPushTokenManager` below are additive, unreleased work that depends on **Mozia Core
+> 1.3.0**'s self-install endpoints. Against 1.1.0 they are not usable. Do not assume they exist
+> on a 1.1.x server.
+
+Unlike the privileged `push` API, a signed-in app user can manage **their own device's**
+installation with the ordinary public app key plus their session — no server key. The owner is
+taken from the session; there is no `appUserId` parameter and the SDK never sends one. Core
+returns only a **masked** token suffix (`deviceTokenSuffix`), never the raw token.
+
+```kotlin
+val mozia = Mozia(config).withSession(sessionToken)
+
+// Register this device (POST /me/installation)
+val installation = mozia.installations.register(appId = 1, deviceToken = fcmToken, pushType = "fcm")
+
+// Rotate the token in place (PATCH, device_token only)
+mozia.installations.updateToken(appId = 1, deviceToken = newFcmToken)
+
+// Update metadata only (PATCH, subset)
+mozia.installations.updateMetadata(appId = 1, appVersion = "1.4.0", locale = "en")
+
+// Remove this device (DELETE /me/installation)
+mozia.installations.remove(appId = 1)
+```
+
+Local refusals (status 0, no request sent): `UNAUTHENTICATED` when there is no session,
+`INVALID_ARGUMENT` for an empty `deviceToken` or an empty metadata update. Reclaiming a token
+owned by a different logged-in user needs that user to `remove()` first, so a collision surfaces
+as a 409 `INSTALLATION_OWNERSHIP_CONFLICT` (register) or `INSTALLATION_TOKEN_CONFLICT` (rotation).
+
+### Token lifecycle: `MoziaPushTokenManager`
+
+`MoziaPushTokenManager` coordinates the asynchronous FCM token and the asynchronous session for
+you: it registers on login, rotates in place on refresh, re-registers on account switch, and
+removes on logout. Concurrent refreshes are coalesced (register-then-rotate, never two
+registrations), a late callback from a previous session is discarded, and `remove()` awaits the
+in-flight sync before deleting. It runs on **your** `CoroutineScope` (never `GlobalScope`), exposes
+a `StateFlow<State>` that carries only the masked suffix, and never logs raw tokens.
+
+```kotlin
+val manager = MoziaPushTokenManager(
+    scope = myCoroutineScope,
+    gateway = MoziaInstallationGateway(config, appId = 1, pushType = "fcm"),
+)
+
+// Observe (optional)
+myCoroutineScope.launch { manager.state.collect { render(it) } }
+
+// Session lifecycle
+manager.onSession(sessionToken)   // login / account switch
+manager.onTokenRefresh(fcmToken)  // first token or a refresh
+manager.remove()                  // logout: awaits in-flight sync, then DELETE
+manager.close()                   // explicit cleanup; does not touch your scope
+```
+
+### Native boundary — you own Firebase
+
+The SDK does **not** initialise Firebase, request permissions, register a
+`FirebaseMessagingService`, touch the manifest, add `google-services`, create notification
+channels, display notifications, or add a Firebase dependency. Your app owns all of that and
+simply hands the SDK the token it already has. Typical wiring:
+
+```kotlin
+// 1) After the user signs in, feed the current FCM token to the manager.
+FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+    manager.onTokenRefresh(token)
+}
+manager.onSession(sessionToken)
+
+// 2) Forward provider refreshes (a token can arrive before OR after auth; the manager
+//    only acts once both a session and a token are known).
+class AppMessagingService : FirebaseMessagingService() {
+    override fun onNewToken(token: String) { manager.onTokenRefresh(token) }
+}
+
+// 3) On logout: manager.remove(). On account switch: manager.onSession(newSessionToken).
+```
+
+The Android 13+ runtime **notification permission** (`POST_NOTIFICATIONS`) is a separate concern
+from backend device registration: your app requests it from the OS so notifications can be
+*displayed*; registering the installation here only tells the backend where to *send* them. Do
+both.
+
 ## Key safety
 
 `appKey` in a client application must be a **public** key type — `javascript_key`,
@@ -173,6 +259,7 @@ Grant access with `mozia collections permissions --app <id> --collection <id> --
 - **Files**: `list`, `upload`, `uploadBytes`, `downloadBytes`, `delete`, `getUrl` (deprecated)
 - **LiveQuery**: `subscribe` → `LiveQuerySubscription` (`unsubscribe`, `cancel`, `state`)
 - **Push / Functions**: deprecated, refused locally (see above)
+- **Installations** (Unreleased, Core 1.3.0): `register`, `updateToken`, `updateMetadata`, `remove`; `MoziaPushTokenManager` for the token lifecycle
 
 ## Requirements
 

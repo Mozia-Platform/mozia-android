@@ -34,6 +34,9 @@ class MoziaError @JvmOverloads constructor(
         const val CLIENT_UNSUPPORTED = "CLIENT_UNSUPPORTED"
         const val NETWORK_ERROR = "NETWORK_ERROR"
         const val INVALID_RESPONSE = "INVALID_RESPONSE"
+
+        /** A device-side argument check failed (e.g. an empty `deviceToken`); no request was sent. */
+        const val INVALID_ARGUMENT = "INVALID_ARGUMENT"
         const val REALTIME_NOT_CONFIGURED = "REALTIME_NOT_CONFIGURED"
         const val REALTIME_TRANSPORT_UNAVAILABLE = "REALTIME_TRANSPORT_UNAVAILABLE"
         const val REALTIME_SUBSCRIPTION_EXPIRED = "REALTIME_SUBSCRIPTION_EXPIRED"
@@ -52,5 +55,11 @@ class MoziaError @JvmOverloads constructor(
 
         /** 409 on delete: another record still points at this one through a `restrict` relation. */
         const val RELATION_DELETE_RESTRICTED = "RELATION_DELETE_RESTRICTED"
+
+        /** 409 on register: the device token is already owned by another logged-in app user. */
+        const val INSTALLATION_OWNERSHIP_CONFLICT = "INSTALLATION_OWNERSHIP_CONFLICT"
+
+        /** 409 on token rotation: the new token already names another device. */
+        const val INSTALLATION_TOKEN_CONFLICT = "INSTALLATION_TOKEN_CONFLICT"
     }
 }

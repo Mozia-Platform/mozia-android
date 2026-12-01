@@ -3,6 +3,50 @@
 All notable changes to the Mozia Android SDK are documented here. The library follows semantic
 versioning: from 1.0.0, a breaking change bumps the **major** version.
 
+## [Unreleased]
+
+Additive push device-installation support. **Requires Mozia Core 1.3.0** (the `me/installation`
+self-install endpoints); not usable against the published 1.1.0 server. No existing public API
+changes, so nothing here breaks source or binary compatibility with 1.1.0.
+
+### Added
+
+- **`mozia.installations` (`InstallationsApi`)** — self-management of the caller's own device
+  installation with the public app key plus the app-user session, **no server key**. Methods:
+  - `register(appId, deviceToken, deviceType = "android", pushType?, appVersion?, locale?)` →
+    `POST /api/apps/{app}/me/installation`.
+  - `updateToken(appId, deviceToken)` → `PATCH …/me/installation` (sends only `device_token`).
+  - `updateMetadata(appId, deviceType?, pushType?, appVersion?, locale?)` → `PATCH …/me/installation`
+    (subset; rejects an empty update locally).
+  - `remove(appId)` → `DELETE …/me/installation`.
+
+  The owner comes from the session: there is no `appUserId` parameter and no `app_user_id` is ever
+  sent. No session → `UNAUTHENTICATED` locally (no request); empty `deviceToken` → `INVALID_ARGUMENT`
+  locally.
+- **`MoziaInstallation`** — new response model (`InstallationResource`). Carries only the **masked**
+  `deviceTokenSuffix`; the raw token is never returned by Core nor exposed by the model (its
+  `toString()` cannot leak it). This is a NEW type, distinct from the legacy `Installation`, so no
+  existing data-class constructor changes (ABI preserved). Also `InstallationEnvelope` and
+  `InstallationRemovedResponse`.
+- **`MoziaPushTokenManager`** — optional, provider-agnostic token lifecycle coordinator: registers
+  on login, rotates in place on refresh, re-registers on account switch, removes on logout.
+  Coalesces concurrent refreshes (register-then-rotate, never two registrations), bumps a session
+  generation and discards a stale-generation result (a late callback never binds to a newer
+  session; the already-issued server request is not cancelled), awaits the in-flight sync before a
+  `remove()`, exposes a `StateFlow<State>` with only the masked suffix, never logs raw tokens, runs
+  on a caller-owned `CoroutineScope` (no `GlobalScope`), and has explicit `close()` cleanup. Ships
+  with the default `MoziaInstallationGateway` backed by `InstallationsApi`.
+- **`MoziaError` codes** `INVALID_ARGUMENT`, `INSTALLATION_OWNERSHIP_CONFLICT`,
+  `INSTALLATION_TOKEN_CONFLICT` (additive constants).
+
+### Native boundary
+
+The SDK does not initialise Firebase, request notification permission, register a
+`FirebaseMessagingService`, modify the manifest, add `google-services`, create channels, display
+notifications, add a Firebase dependency, or register background workers. The app supplies its FCM
+token; the README documents developer-controlled integration examples only. No new dependency is
+added.
+
 ## [1.1.0] - 2026-11-30
 
 Release qualifying `mozia-android` against Mozia Core 1.2.0. **Minimum compatible Mozia Core: 1.1.2 (qualified against 1.2.0).**
