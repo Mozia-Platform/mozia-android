@@ -2,6 +2,12 @@
 
 - Push notifications: self-install device APIs (session-scoped `me/installation`) + MoziaPushTokenManager (provider-agnostic token lifecycle; FCM/APNs). No Firebase dependency added to the SDK. Qualified against Core 1.3.0; emulator-api24 smoke passed (pass=13 fail=0).
 
+> **Push notifications ship as BETA / experimental.** Real-device APNs/FCM delivery has not been
+> independently verified. The emulator smoke exercises the SDK surface, not real FCM device delivery.
+> `provider_accepted` means the provider accepted the request, not that the device received the
+> notification; duplicate delivery is possible and there is no exactly-once guarantee. Push is not
+> production-stable in this release.
+
 # Changelog
 
 All notable changes to the Mozia Android SDK are documented here. The library follows semantic
