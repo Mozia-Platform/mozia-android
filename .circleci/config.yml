@@ -5,14 +5,19 @@
 # JDK 17 (Gradle 8.4 cannot run on 21). No secrets, nothing is published anywhere: the
 # publication goes to a file repository inside build/ and is inspected there.
 #
-# Two jobs:
+# Push job (runs on every push to the filtered branches):
 # - android-checks: compile, lint, unit tests (incl. the 17 Core contract probes and the
 #   realtime client against a fake Reverb), the release AAR, the minified (R8) sample app,
 #   and the build-local publication.
+#
+# The paid emulator job is gated (it does NOT run on a plain `main` push):
 # - emulator-api24: the minified sample APK built by android-checks, installed on an API 24
 #   emulator (the SDK's minSdk) and run against sample/mock_core.py, a standard-library
 #   stand-in for Core and Reverb on the host, reached through `adb reverse`. No Core
-#   checkout, no credential.
+#   checkout, no credential. It auto-runs only on release/* and rc/* branches (a release
+#   requirement), and can be run deliberately on ANY branch by triggering a pipeline with
+#   run_emulator=true and approving `approve-emulator` (workflow `emulator`). A plain push to
+#   main, develop or a feature branch runs android-checks but NOT the emulator.
 #
 # One MANUAL job (workflow `live`, never on a push):
 # - live-core: the live suite (io.mozia.sdk.live, `:testDebugUnitTest -Pmozia.live=true`, 11
@@ -26,9 +31,11 @@
 #
 # Cost controls (CircleCI Free plan): android-checks on Docker medium (10 credits/min; Gradle
 # with lint and R8 needs its 4 GB); emulator-api24 on the Android machine image, large (it
-# needs KVM, and the emulator wants the cores), only after android-checks passed, with no
-# Gradle run of its own; live-core on Docker medium, only on a manual pipeline plus an
-# approval. No orbs, schedules or parallelism.
+# needs KVM, and the emulator wants the cores) and therefore the costly job -- only after
+# android-checks passed, with no Gradle run of its own, and never on a plain main push: it
+# auto-runs on release/rc branches and otherwise only on a run_emulator pipeline plus an
+# approval; live-core on Docker medium, only on a manual pipeline plus an approval. No orbs,
+# schedules or parallelism.
 
 version: 2.1
 
@@ -37,6 +44,10 @@ parameters:
     type: boolean
     default: false
     description: Run the live suite against a disposable Mozia Core (manual pipeline + approval); the push checks do not run.
+  run_emulator:
+    type: boolean
+    default: false
+    description: Run the paid API 24 emulator job (machine, resource_class large) deliberately on any branch via manual pipeline + approval; the push checks do not run.
   core_sha:
     type: string
     # Mozia Core v1.1.0 (tag object ae5069a -> d0b4a8c), the release 1.0.0 is qualified on.
@@ -478,10 +489,12 @@ jobs:
           destination: live-core
 
 workflows:
-  # On every push to the filtered branches; not on a manual live pipeline.
+  # On every push to the filtered branches; not on a manual live or emulator pipeline.
   checks:
     when:
-      not: << pipeline.parameters.run_live >>
+      and:
+        - not: << pipeline.parameters.run_live >>
+        - not: << pipeline.parameters.run_emulator >>
     jobs:
       - android-checks:
           filters: &branches
@@ -489,11 +502,33 @@ workflows:
               only:
                 - main
                 - develop
-                - /^(phase-0|fix|feat|chore|ci|security|brand|docs|remediation)\/.+/
+                - /^(phase-0|fix|feat|chore|ci|security|brand|docs|remediation|release|rc)\/.+/
+      # The paid emulator job never runs on a plain main push: here it auto-runs only on
+      # release/* and rc/* branches (a release requirement). Deliberate runs on any other
+      # branch go through the `emulator` workflow (run_emulator=true + approval) below.
       - emulator-api24:
           requires:
             - android-checks
-          filters: *branches
+          filters:
+            branches:
+              only:
+                - /^(release|rc)\/.+/
+
+  # Manual only: trigger a pipeline on the branch with run_emulator=true, then approve the
+  # hold to run the paid API 24 emulator on any branch (including main) deliberately. The
+  # push checks do not run on this pipeline; android-checks runs here to build the APK the
+  # emulator job installs.
+  emulator:
+    when: << pipeline.parameters.run_emulator >>
+    jobs:
+      - approve-emulator:
+          type: approval
+      - android-checks:
+          requires:
+            - approve-emulator
+      - emulator-api24:
+          requires:
+            - android-checks
 
   # Manual only: trigger a pipeline on the branch with run_live=true, then approve the hold.
   live:
